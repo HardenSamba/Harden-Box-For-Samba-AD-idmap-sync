@@ -32,9 +32,11 @@ SYSVOL files whose mappings changed without resetting their permissions.
 
 ## Status
 
-**Design only. Nothing is implemented, and nothing has run on a domain
-controller.** The design, the facts it relies on and what still has to be
-checked in a lab are in [docs/design.md](docs/design.md).
+**Design only. Nothing is implemented.** The mechanism it rests on was checked
+on a running domain controller: an entry rewritten in `idmap.ldb` is used by
+Samba without a restart once its cache keys are deleted, and re-applying a
+file's stored NT descriptor recomputes its POSIX ACL. The design, those results
+and what is still unchecked are in [docs/design.md](docs/design.md).
 
 ## How it is meant to work
 
