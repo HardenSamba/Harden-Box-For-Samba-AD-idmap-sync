@@ -1,0 +1,262 @@
+# samba-sync-idmap: design
+
+Status: **draft, nothing implemented.** This document records the design before
+any code is written. Every statement about Samba internals cites the source
+file it was read from (Samba 4.25.3, the `v4.25.3-harden2` tree). A statement
+that has not yet been checked on a running domain controller is marked
+**hypothesis** and appears in the lab plan at the end.
+
+## 1. The problem
+
+Samba stores the Windows security descriptor of a SYSVOL file twice:
+
+- as the NT descriptor itself, with SIDs, in the extended attribute
+  `security.NTACL`;
+- as the file's owner, group and POSIX ACL, with Unix identifiers (uid and gid,
+  together called *xid* below), which the kernel enforces when smbd opens the
+  file on behalf of a user.
+
+On an Active Directory domain controller the translation between SID and xid
+lives in `/var/lib/samba/private/idmap.ldb`, and every domain controller fills
+its own copy independently. The same group can be 3000017 on one controller and
+3000042 on another.
+
+A SYSVOL replicator that carries POSIX ACLs and extended attributes as they are,
+as `samba-sysvol-replication` does with `rsync --acls --xattrs`, therefore
+writes the source controller's xids on the destination, where they mean
+different principals. The NT descriptor arrives intact; the POSIX side is wrong.
+
+## 2. Approaches considered
+
+| Approach | Why it is not enough |
+|---|---|
+| `samba-tool ntacl sysvolreset` after every pass (tis-sysvolsync) | Rebuilds each policy folder from the `nTSecurityDescriptor` of its `groupPolicyContainer` (`python/samba/provision/__init__.py`, `set_gpos_acl`). Delegation set through GPMC survives; ACLs set only on files or sub-folders are lost on every pass. |
+| Copy `idmap.ldb` from the PDC emulator holder | Replaces the whole file, so `samba-ad-dc` must be stopped and restarted on every copy, and the local mappings of the destination are thrown away. |
+| RFC 2307 attributes (`idmap_ldb:use rfc2307 = yes`) | Needs a `uidNumber` or `gidNumber` managed for every principal. Well-known SIDs (Administrators, Authenticated Users, SYSTEM, CREATOR OWNER) carry no such attribute and still come from `idmap.ldb`. |
+
+This module takes the second approach and removes its cost: it **updates the
+entries** of `idmap.ldb` from the reference instead of replacing the file, so
+that no restart is needed.
+
+## 3. What idmap.ldb contains
+
+Read from `source4/winbind/idmap.c`, `python/samba/idmap.py` and
+`source4/setup/idmap_init.ldif`:
+
+- **`CN=CONFIG`** holds the allocation state: `lowerBound` (3000000 at
+  provisioning), `upperBound` (4000000, inclusive) and `xidNumber`, the next
+  free xid (the high-water mark).
+- **`CN=<SID>`**, object class `sidMap`, holds one mapping: `objectSid`,
+  `xidNumber` and `type` (`ID_TYPE_UID`, `ID_TYPE_GID` or `ID_TYPE_BOTH`).
+  Allocated entries are `ID_TYPE_BOTH`.
+- **Fixed mappings** written at provisioning by `setup_name_mappings`
+  (`python/samba/provision/__init__.py`): `S-1-5-7` to the local `nobody`
+  uid, `<domain SID>-500` to uid 0 and `<domain SID>-513` to the local
+  `users` gid. These resolve to accounts of the host through NSS, sit below
+  `lowerBound`, and may legitimately differ from one controller to another.
+
+**Allocation is local and continuous.** When a SID has no mapping, the
+controller takes `xidNumber` from `CN=CONFIG`, increments it and writes the new
+`sidMap` entry, all inside an ldb transaction that repeats the lookup first
+(`idmap_sid_to_xid`, around `source4/winbind/idmap.c:548-620`). This happens
+whenever an unmapped SID appears in a token: every logon, and every client that
+reads its policies from that controller. It is not limited to SIDs that appear
+in a SYSVOL ACL.
+
+**Mappings are cached** in `gencache.tdb` under the keys
+`IDMAP/SID2XID/<sid>`, `IDMAP/UID2SID/<uid>` and `IDMAP/GID2SID/<gid>`
+(`source3/lib/idmap_cache.c`). `net cache del <key>` removes one key and
+`net cache flush` removes them all.
+
+## 4. Goals and non-goals
+
+Goals:
+
+- Every domain controller maps every SID the reference knows to the same xid
+  as the reference.
+- No restart of `samba-ad-dc`.
+- Interval configurable in Samba configuration, 30 minutes by default.
+- SYSVOL files whose POSIX side referenced a mapping that changed are repaired
+  without losing their NT descriptor.
+- A verification mode that reports divergence and changes nothing.
+
+Non-goals:
+
+- Copying SYSVOL files. That is the replicator's job (`samba-sysvol-replication`
+  or tis-sysvolsync); this module is what makes their POSIX ACLs meaningful.
+- RFC 2307 attributes, and any change to the directory or its schema.
+- Windows domain controllers, which do not use `idmap.ldb`.
+
+## 5. Design
+
+### 5.1 The reference
+
+The reference is the controller that holds the PDC emulator role, discovered on
+every run from the `fSMORoleOwner` of the domain object, never configured. GPMC
+connects to that controller by default, so it is where policy permissions are
+normally edited. A controller that finds it holds the role does not pull; it
+only checks that its own allocation range is the reference range (5.2).
+
+### 5.2 Two disjoint ranges
+
+Pulling the reference's entries is not enough on its own: the destination keeps
+allocating from its own counter, in the same range as the reference, and the
+next pull collides (same xid, different SID). The module therefore splits the
+id space in two:
+
+| Range | Default | Used by |
+|---|---|---|
+| Reference range | 3000000 – 4000000 (the provisioning default) | The PDC emulator holder. Entries in this range are the ones pulled. |
+| Provisional range | 4000001 – 5000000 | Every other controller, for SIDs the reference has not mapped yet. |
+
+On every other controller the module sets `CN=CONFIG` to the provisional range.
+Its own allocations then never collide with the reference's. A provisional entry
+is temporary: once the reference maps the same SID, the next pull replaces it.
+Provisional entries are never copied anywhere, so two non-reference controllers
+may give the same provisional xid to different SIDs without consequence.
+
+**Role transfer.** A controller that becomes PDC emulator holder still has its
+provisional entries. Before acting as reference it renumbers each of them into
+the reference range, above the highest reference xid it holds, and sets
+`CN=CONFIG` back to the reference range. Until that has run, the others refuse
+to pull from it (the reference must report the reference range in its
+`CN=CONFIG`).
+
+### 5.3 One synchronisation pass
+
+On each controller that is not the reference:
+
+1. Read the reference snapshot: every `sidMap` entry whose xid lies in the
+   reference range, with its type (5.5).
+2. Open the local `idmap.ldb` and start a transaction.
+3. For each reference entry:
+   - same SID, same xid and type locally: nothing to do;
+   - same SID with another xid or type: modify it, and record the old xid;
+   - the xid is held locally by another SID: delete that local entry (it is
+     provisional by construction, or a pre-migration divergence), and record it.
+4. Leave untouched every local entry outside the reference range that does not
+   conflict: the fixed provisioning mappings and the provisional entries.
+5. Make sure `CN=CONFIG` holds the provisional range and a high-water mark
+   inside it.
+6. Commit. The whole pass is one transaction: either the database matches the
+   snapshot or it is unchanged.
+7. Invalidate the cache keys of every changed SID and every old xid with
+   `net cache del`, instead of flushing the whole cache.
+8. Repair SYSVOL (5.4) for the recorded changes.
+
+Entries that disappear from the reference are not deleted locally. Deletion
+does not happen in normal operation, and keeping a stale mapping is harmless.
+
+Concurrency with Samba is the transaction's job: Samba's own allocation repeats
+its lookup inside its transaction (`source4/winbind/idmap.c:554`), so it cannot
+use a mapping the pass has just removed.
+
+### 5.4 Repairing SYSVOL after a change
+
+A changed mapping leaves stale files behind: those whose owner, group or POSIX
+ACL still carries the old xid. The repair does **not** run `sysvolreset`.
+For each such file it reads the descriptor stored in `security.NTACL` and writes
+it back through Samba's VFS layer (`samba.ntacls.setntacl`, the call
+`sysvolreset` itself uses). That recomputes the owner, the group and the POSIX
+ACL from the SIDs with the local mappings and keeps every custom permission.
+
+The files are found by scanning SYSVOL for owners, groups and ACL entries in the
+set of old xids. Afterwards `samba-tool ntacl sysvolcheck` must pass.
+
+### 5.5 Transport
+
+`idmap.ldb` is not reachable over LDAP, and reading it needs root. Two
+transports were considered:
+
+- **Pull over SSH (chosen).** On the reference, `samba-sync-idmap export`
+  prints the snapshot (JSON lines) and is the only command the service account
+  may run through sudo. The pulling controller verifies the reference's host
+  key, as `samba-sysvol-replication` does, and applies the snapshot locally.
+- **A snapshot file inside SYSVOL**, carried by the replicator. This needs no
+  new channel, but nothing guarantees the snapshot arrives before the files
+  whose ACLs depend on it, and the file would be readable by every
+  authenticated user. Rejected for now.
+
+### 5.6 Being called by the replicator
+
+The order that matters is **mappings first, files second**. A replicator should
+run the pass for a peer just before it copies files to that peer.
+`samba-sync-idmap sync --reference <host>` is the entry point for that, so
+`samba-sysvol-replication` can call it before each `rsync`. The timer remains as
+a safety net for controllers that receive no files for a while.
+
+### 5.7 Configuration and scheduling
+
+Contract 3.1 reserves `smb.conf` to `samba-dc-role`. The setting therefore lives
+in this module's fragment, `/etc/samba/conf.d/samba-sync-idmap.conf`, as a
+parametric option, which `testparm` accepts without a warning:
+
+```ini
+[global]
+    sync idmap:interval = 30
+```
+
+The value is in minutes. A systemd timer fires every five minutes; the command
+reads the interval through Samba's loadparm and exits at once if the last
+successful pass is more recent than that. Changing the interval therefore needs
+no unit edit and no daemon reload. Both units ship disabled (contract 4.2).
+
+### 5.8 Safety
+
+- `samba-sync-idmap verify` prints the divergence and changes nothing.
+- Before its first write on a controller, the module keeps a copy of
+  `idmap.ldb` made with `tdbbackup`.
+- An unreachable reference, a snapshot whose range does not match, or a
+  reference still holding provisional entries ends the pass with no change and
+  a non-zero exit status.
+- Every change (SID, old xid, new xid) is written to the journal.
+
+## 6. First run on an existing domain
+
+On a domain that has been running for a while, every non-reference controller
+already holds many entries in the reference range that disagree with the
+reference. The first pass is therefore the big one:
+
+1. `verify` on each controller, read by the administrator.
+2. A backup of `idmap.ldb`.
+3. The pass, which moves `CN=CONFIG` to the provisional range and rewrites the
+   divergent entries.
+4. A full repair of SYSVOL rather than a targeted one, then `sysvolcheck`.
+
+## 7. Open questions
+
+1. **Should the replicator regenerate POSIX ACLs instead?** If the replicator
+   carried only `security.NTACL` and re-applied it on arrival with
+   `setntacl` (5.4), every controller would derive its POSIX ACLs from its own
+   mappings and `idmap.ldb` would no longer need to agree at all. This is closer
+   to what DFS-R does, since DFS-R carries the NT descriptor. This module is
+   needed as long as the replicator copies POSIX ACLs as they are, which
+   `samba-sysvol-replication` does today. The repair of 5.4 is the building
+   block both answers share.
+2. **Files edited on a non-reference controller.** Their POSIX ACLs may carry
+   provisional xids, which mean nothing on the reference when a bidirectional
+   replicator carries them back. The repair of 5.4, run by the replicator on
+   arrival, covers it; editing policies on the PDC emulator holder avoids it.
+3. **The ranges.** Are 3000000–4000000 and 4000001–5000000 the right defaults,
+   and should they be settable in the fragment?
+4. **Licence.** The module imports Samba's Python bindings, which are
+   GPL-3.0-or-later. The licence of the module has to be chosen with that in
+   mind.
+
+## 8. Lab plan (env200)
+
+On a non-reference controller, with `samba-ad-dc` running:
+
+1. **Hypothesis: an external transaction is seen by a running Samba.** Change
+   the xid of a test group in `idmap.ldb` with `ldbmodify`, delete its
+   `IDMAP/` keys with `net cache del`, then check `wbinfo --sid-to-gid` and
+   `wbinfo --gid-to-sid` without restarting.
+2. **Hypothesis: smbd connections already open keep the old mapping in memory**
+   until the client reconnects. Measure how long, and whether it matters for
+   SYSVOL reads.
+3. **Hypothesis: `sync idmap:interval` is readable** through
+   `samba.param.LoadParm` once the fragment is included.
+4. The repair of 5.4 on a policy folder with a custom file ACL: the ACL must
+   survive and `sysvolcheck` must pass.
+5. A full pass followed by a `samba-sysvol-replication` pass: `sysvolcheck`
+   passes on both sides.
