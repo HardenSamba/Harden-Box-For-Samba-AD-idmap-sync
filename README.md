@@ -45,15 +45,19 @@ and what is still unchecked are in [docs/design.md](docs/design.md).
 - Every other controller allocates its own identifiers in a separate
   provisional range, 4000001 to 5000000, so it never collides with the
   reference.
-- Every 30 minutes by default, or just before a SYSVOL replication pass, each
-  other controller pulls the reference's mappings over SSH and applies the
-  difference to its `idmap.ldb` in one transaction.
+- A systemd service, `samba-sync-idmap.service`, runs on every domain
+  controller and starts with Samba. Every 30 minutes by default, and just before
+  a SYSVOL replication pass, each controller other than the reference pulls the
+  reference's mappings over SSH. It applies the difference to its `idmap.ldb` in
+  one transaction.
 - The cache entries of the changed mappings are invalidated, and the SYSVOL
   files that carried an old identifier get their POSIX ACL recomputed from their
   stored NT descriptor.
 
-The interval is set in this module's Samba configuration fragment,
-`/etc/samba/conf.d/samba-sync-idmap.conf`:
+The interval, in minutes, is a parametric option of the `[global]` section of
+`smb.conf`, read again at every cycle. The module never writes `smb.conf`: on a
+HardenBox image the `hb-sambaad` template sets it, and elsewhere the
+administrator adds it.
 
 ```ini
 [global]

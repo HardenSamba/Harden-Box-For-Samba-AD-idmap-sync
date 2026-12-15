@@ -27,19 +27,19 @@ requires:
 provides:
   systemd_units:
     - samba-sync-idmap.service
-    - samba-sync-idmap.timer
   commands:
     - samba-sync-idmap
 
 writes:
   config_dir: /etc/hardensamba/samba-sync-idmap/
-  smb_conf_fragment: /etc/samba/conf.d/samba-sync-idmap.conf
   paths:
     - /var/lib/samba/private/idmap.ldb
     - /var/cache/samba/gencache.tdb
     - /var/lib/samba/sysvol
     - /var/lib/samba-sync-idmap
     - /etc/sudoers.d/samba-sync-idmap
+    - /run/samba-sync-idmap.lock
+    - /lib/systemd/system/samba-sync-idmap.service
   service_accounts:
     - samba-sync-idmap
   directory_objects: []

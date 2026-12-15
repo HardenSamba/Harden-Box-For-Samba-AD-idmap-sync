@@ -69,6 +69,14 @@ in a SYSVOL ACL.
 (`source3/lib/idmap_cache.c`). `net cache del <key>` removes one key and
 `net cache flush` removes them all.
 
+**RFC 2307 comes first when it is enabled.** With `idmap_ldb:use rfc2307 = yes`,
+which the HardenBox `smb.conf` template sets, a user or group whose directory
+object carries `uidNumber` or `gidNumber` is mapped from those attributes before
+`idmap.ldb` is consulted (`source4/winbind/idmap.c`, around line 448). Those
+mappings already agree everywhere, because the directory replicates them. This
+module covers everything else, the well-known SIDs included. Administrators who
+assign `uidNumber` and `gidNumber` must keep them out of both ranges of 5.2.
+
 ## 4. Goals and non-goals
 
 Goals:
@@ -189,37 +197,97 @@ transports were considered:
 The order that matters is **mappings first, files second**. A replicator should
 run the pass for a peer just before it copies files to that peer.
 `samba-sync-idmap sync --reference <host>` is the entry point for that, so
-`samba-sysvol-replication` can call it before each `rsync`. The timer remains as
-a safety net for controllers that receive no files for a while.
+`samba-sysvol-replication` can call it before each `rsync`. The service of 5.7
+remains as a safety net for controllers that receive no files for a while.
 
-### 5.7 Configuration and scheduling
+### 5.7 The service
 
-Contract 3.1 reserves `smb.conf` to `samba-dc-role`. The setting therefore lives
-in this module's fragment, `/etc/samba/conf.d/samba-sync-idmap.conf`, as a
-parametric option, which `testparm` accepts without a warning:
+The synchronisation runs as a long-running systemd service,
+`samba-sync-idmap.service`, on every domain controller, the PDC emulator holder
+included. At the owner's request (2026-12-15) it starts automatically: it is
+started with Samba, and stopped and restarted with it.
+
+```ini
+[Unit]
+Description=Keep idmap.ldb aligned with the PDC emulator holder
+After=samba-ad-dc.service network-online.target
+Wants=network-online.target
+PartOf=samba-ad-dc.service
+
+[Service]
+Type=notify
+ExecStart=/usr/sbin/samba-sync-idmap run
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=samba-ad-dc.service
+```
+
+What the service does:
+
+- **One cycle, one child process.** Each cycle runs in a fresh process, which
+  reads `smb.conf`, finds the PDC emulator holder and does the work. This
+  follows contract 5.1, because `python3-samba` is not thread-safe. It also
+  avoids a loadparm limit seen in the lab: a parametric option, once read,
+  stays in the process even after it is removed from the file.
+- **On the reference**, a cycle checks that `CN=CONFIG` holds the reference
+  range. After a role transfer it renumbers the provisional entries first
+  (5.2). Nothing is pulled.
+- **On every other controller**, a cycle is the pass of 5.3.
+- **Between cycles** the service sleeps for the interval of 5.8, read again at
+  every cycle. A new value therefore applies from the next cycle, with no
+  restart. `systemctl reload samba-sync-idmap` runs a cycle at once.
+- **One pass at a time.** The service and the one-shot
+  `samba-sync-idmap sync` that a replicator calls (5.6) take the same lock,
+  `/run/samba-sync-idmap.lock`, so they never write `idmap.ldb` at the same
+  time.
+- **Health that means something** (contract 4.3). Every cycle reports its
+  outcome as the unit's status line, through `sd_notify`, and in a state file
+  under `/var/lib/samba-sync-idmap`. `samba-sync-idmap status` exits non-zero
+  when the last successful pass is older than twice the interval. A failed
+  cycle does not stop the service: an unreachable reference is a normal event,
+  and the next cycle retries.
+
+**Starting automatically conflicts with contract 4.2**, which says a unit must
+not be enabled by default on install. The owner must choose one of two ways
+(section 7):
+
+- the package ships the unit **enabled**, and the module records an exception
+  to 4.2;
+- the package ships it **disabled**, as 4.2 requires, and the HardenBox
+  provisioning (`hb-sambaad` / SambaADPromo) enables it on every controller it
+  provisions or joins. On plain Debian, the administrator enables it once with
+  `systemctl enable --now samba-sync-idmap`.
+
+Either way, once enabled the service starts with Samba at every boot.
+
+### 5.8 Configuration
+
+The interval is a parametric option of the `[global]` section of `smb.conf`,
+in minutes. `testparm` accepts it without a warning:
 
 ```ini
 [global]
     sync idmap:interval = 30
 ```
 
+The module only reads `smb.conf`; contract 3.1 reserves writing it to the
+component that owns it:
+
+- **On a HardenBox image**, the `hb-sambaad` template sets the option, at its
+  default of 30 (HardenSamba/Harden-Box-For-Samba-AD-ISO#18). That image's
+  `smb.conf` includes no `conf.d` directory, which is why the option is in the
+  template and not in a fragment.
+- **On plain Debian**, the administrator adds the line. Without it the module
+  uses 30 minutes.
+
 Checked in the lab: Samba's `LoadParm` returns `'45'` for
-`sync idmap:interval = 45` in an included file, and `None` when the option is
-absent, which the module reads as the 30-minute default. A parametric option
-read in one process stays visible to later `LoadParm` objects of that process,
-so the command loads the configuration once per run.
+`sync idmap:interval = 45` and `None` when the option is absent. The template of
+#18 renders, `testparm` accepts the result and `LoadParm` reads `30`.
 
-**Open on a HardenBox image:** its `smb.conf` is generated by `hb-sambaad` from
-a template and includes no `conf.d` directory, so a fragment there would not be
-read. Either the template gains an `include` line, or the option is added to
-the template next to the existing `harden:` options.
-
-The value is in minutes. A systemd timer fires every five minutes; the command
-reads the interval through Samba's loadparm and exits at once if the last
-successful pass is more recent than that. Changing the interval therefore needs
-no unit edit and no daemon reload. Both units ship disabled (contract 4.2).
-
-### 5.8 Safety
+### 5.9 Safety
 
 - `samba-sync-idmap verify` prints the divergence and changes nothing.
 - Before its first write on a controller, the module keeps a copy of
@@ -256,8 +324,10 @@ reference. The first pass is therefore the big one:
    replicator carries them back. The repair of 5.4, run by the replicator on
    arrival, covers it; editing policies on the PDC emulator holder avoids it.
 3. **The ranges.** Are 3000000–4000000 and 4000001–5000000 the right defaults,
-   and should they be settable in the fragment?
-4. **Licence.** The module imports Samba's Python bindings, which are
+   and should they be settable in `smb.conf`?
+4. **Enabling the service at install** (5.7): an exception to contract 4.2,
+   or enabling by the HardenBox provisioning.
+5. **Licence.** The module imports Samba's Python bindings, which are
    GPL-3.0-or-later. The licence of the module has to be chosen with that in
    mind.
 
@@ -275,7 +345,7 @@ with the group's `idmap.ldb` entry and cache keys. No other mapping and not
 | 2 | The cache hides the change until the keys are deleted | **Confirmed.** Before `net cache del`, `wbinfo --sid-to-gid` still gave 3000182. After deleting only that SID's and those two xids' keys, `wbinfo --sid-to-gid`, `wbinfo --gid-to-sid` and `getent group` all gave 4000001, and 3000182 resolved to the fallback `S-1-22-2-3000182`. |
 | 3 | A reverse lookup of an unowned xid is cached | **Confirmed, and it matters.** Probing 4000001 before the change cached `S-1-22-2-4000001` and `S-1-22-1-4000001` for seven days. Section 5.3 step 7 deletes the new xid's keys for that reason. |
 | 4 | Re-applying the stored NT descriptor recomputes the POSIX ACL | **Confirmed.** `samba-tool ntacl set "$(samba-tool ntacl get --as-sddl f)" f` replaced `user:3000182` and `group:3000182` by `user:4000001` and `group:4000001`; the NT descriptor read back was identical. |
-| 5 | The interval option is readable through `LoadParm` | **Confirmed**, with the caveats of 5.7. |
+| 5 | The interval option is readable through `LoadParm` | **Confirmed**, with the caveat of 5.7. |
 
 Not checked yet:
 
