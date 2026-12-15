@@ -70,12 +70,15 @@ in a SYSVOL ACL.
 `net cache flush` removes them all.
 
 **RFC 2307 comes first when it is enabled.** With `idmap_ldb:use rfc2307 = yes`,
-which the HardenBox `smb.conf` template sets, a user or group whose directory
-object carries `uidNumber` or `gidNumber` is mapped from those attributes before
-`idmap.ldb` is consulted (`source4/winbind/idmap.c`, around line 448). Those
-mappings already agree everywhere, because the directory replicates them. This
-module covers everything else, the well-known SIDs included. Administrators who
-assign `uidNumber` and `gidNumber` must keep them out of both ranges of 5.2.
+a user or group whose directory object carries `uidNumber` or `gidNumber` is
+mapped from those attributes before `idmap.ldb` is consulted
+(`source4/winbind/idmap.c`, around line 448). The owner decided on 2026-12-15
+that HardenBox controllers do not set that option: `idmap.ldb`, kept aligned by
+this module, is the only source of Unix identifiers there
+(HardenSamba/Harden-Box-For-Samba-AD-ISO#18 removes it from the `smb.conf`
+template). On another deployment that does set it, the module still works: it
+covers every SID without those attributes, the well-known SIDs included, and the
+`uidNumber` and `gidNumber` values must stay out of both ranges of 5.2.
 
 ## 4. Goals and non-goals
 
@@ -250,18 +253,14 @@ What the service does:
   cycle does not stop the service: an unreachable reference is a normal event,
   and the next cycle retries.
 
-**Starting automatically conflicts with contract 4.2**, which says a unit must
-not be enabled by default on install. The owner must choose one of two ways
-(section 7):
-
-- the package ships the unit **enabled**, and the module records an exception
-  to 4.2;
-- the package ships it **disabled**, as 4.2 requires, and the HardenBox
-  provisioning (`hb-sambaad` / SambaADPromo) enables it on every controller it
-  provisions or joins. On plain Debian, the administrator enables it once with
-  `systemctl enable --now samba-sync-idmap`.
-
-Either way, once enabled the service starts with Samba at every boot.
+**Enabling.** Contract 4.2 says a unit must not be enabled by default on
+install, so the package ships the service disabled. The owner decided on
+2026-12-15 that the HardenBox provisioning enables it: `provision-samba-ad.sh`,
+which both creates a forest and joins a controller, runs
+`systemctl enable samba-sync-idmap.service` when the package is installed
+(HardenSamba/Harden-Box-For-Samba-AD-ISO#18). On plain Debian, the
+administrator enables it once with `systemctl enable --now samba-sync-idmap`.
+Once enabled, the service starts with Samba at every boot.
 
 ### 5.8 Configuration
 
@@ -325,9 +324,7 @@ reference. The first pass is therefore the big one:
    arrival, covers it; editing policies on the PDC emulator holder avoids it.
 3. **The ranges.** Are 3000000–4000000 and 4000001–5000000 the right defaults,
    and should they be settable in `smb.conf`?
-4. **Enabling the service at install** (5.7): an exception to contract 4.2,
-   or enabling by the HardenBox provisioning.
-5. **Licence.** The module imports Samba's Python bindings, which are
+4. **Licence.** The module imports Samba's Python bindings, which are
    GPL-3.0-or-later. The licence of the module has to be chosen with that in
    mind.
 
