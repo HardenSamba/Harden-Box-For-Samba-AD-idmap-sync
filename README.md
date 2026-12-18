@@ -98,13 +98,11 @@ role check. The module never writes `smb.conf`: on a HardenBox image the
 **From the APT archive.** Final releases are published in a signed APT archive,
 served from the `gh-pages` branch of this repository through GitHub Pages, for
 Debian 13 (`trixie`). A release still marked as a prerelease is not published
-there: install it from its `.deb` (below). **The archive is not available yet:**
-it needs the setup of [docs/release.md](docs/release.md), section 3, and serves
-its first package once a final release is published. The fingerprint of its key
-will be written here:
+there: install it from its `.deb` (below). The key that signs the archive has
+this fingerprint, and expires in December 2031:
 
 ```text
-(not created yet)
+184F0008422B0243A01277A85F38FEA729531C76
 ```
 
 As root, fetch the key and print its fingerprint:
