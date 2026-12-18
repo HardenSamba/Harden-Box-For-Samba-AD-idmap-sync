@@ -56,9 +56,19 @@ def test_kind_change() -> None:
 # even when the reference maps the same SID inside its range.
 def test_keeps_fixed_mappings() -> None:
     root = Mapping(sid(500), 0, "ID_TYPE_UID")
-    plan = planner.build(reference(Mapping(sid(500), 3000005, "ID_TYPE_BOTH")), [root],
-                         SETTLED, PROVISIONAL)
-    assert plan.changes == () and plan.protected == (root,)
+    nobody = Mapping("S-1-5-7", 65534, "ID_TYPE_UID")
+    wanted = reference(Mapping(sid(500), 3000005, "ID_TYPE_BOTH"),
+                       Mapping("S-1-5-7", 3000006, "ID_TYPE_BOTH"))
+    plan = planner.build(wanted, [root, nobody], SETTLED, PROVISIONAL)
+    assert plan.changes == () and plan.protected == (root, nobody)
+
+
+# Any other entry outside both ranges is aligned like the rest: only the
+# provisioning SIDs are protected.
+def test_aligns_other_entries_outside_ranges() -> None:
+    plan = planner.build(reference(both(1100, 3000040)), [both(1100, 5000003)], SETTLED,
+                         PROVISIONAL)
+    assert plan.changes == (Change(MODIFY, sid(1100), "ID_TYPE_BOTH", 5000003, 3000040),)
 
 
 # Local entries the reference does not know are left alone when they conflict with nothing.

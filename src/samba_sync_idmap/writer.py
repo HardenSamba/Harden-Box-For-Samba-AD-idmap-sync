@@ -1,8 +1,7 @@
-"""Writing a plan into idmap.ldb, in one transaction."""
+"""Writing a plan into idmap.ldb."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 from samba_sync_idmap.allocation import Allocation
@@ -46,17 +45,10 @@ def write_allocation(db: Any, target: Allocation) -> None:
                          "xidNumber": str(target.next_xid)})
 
 
-# Writes the whole plan in one transaction: either every change lands or none does.
-# before_write runs inside the transaction, before the first change.
-def apply(db: Any, plan: Plan, before_write: Callable[[], object]) -> None:
-    db.transaction_start()
-    try:
-        before_write()
-        for change in plan.changes:
-            write_change(db, change)
-        if plan.allocation is not None:
-            write_allocation(db, plan.allocation)
-    except BaseException:
-        db.transaction_cancel()
-        raise
-    db.transaction_commit()
+# Writes every change of the plan, then the allocation state. The caller holds the
+# transaction.
+def write_plan(db: Any, plan: Plan) -> None:
+    for change in plan.changes:
+        write_change(db, change)
+    if plan.allocation is not None:
+        write_allocation(db, plan.allocation)

@@ -141,24 +141,34 @@ On each controller that is not the reference:
 
 1. Read the reference snapshot: every `sidMap` entry whose xid lies in the
    reference range, with its type (5.5).
-2. Open the local `idmap.ldb` and start a transaction.
+2. Open the local `idmap.ldb`, start a transaction, and only then read the local
+   entries and `CN=CONFIG`. Reading first and writing later would let Samba
+   allocate in between: its allocator hands out `CN=CONFIG`'s next xid without
+   checking whether another entry holds it, and ldb does not make `xidNumber`
+   unique, so a stale plan can leave two SIDs on one xid.
 3. For each reference entry:
    - same SID, same xid and type locally: nothing to do;
    - same SID with another xid or type: modify it, and record the old xid;
    - the xid is held locally by another SID: delete that local entry (it is
      provisional by construction, or a pre-migration divergence), and record it.
 4. Leave untouched every local entry outside the reference range that does not
-   conflict: the fixed provisioning mappings and the provisional entries.
+   conflict, and the fixed provisioning mappings in every case: `S-1-5-7` and the
+   domain's `-500` and `-513`, when they map outside both ranges. Any other entry
+   outside both ranges is aligned like the rest.
 5. Make sure `CN=CONFIG` holds the provisional range and a high-water mark
    inside it.
-6. Commit. The whole pass is one transaction: either the database matches the
-   snapshot or it is unchanged.
+6. Record the cache keys of step 7 in the state directory, then commit. The whole
+   pass is one transaction: either the database matches the snapshot or it is
+   unchanged.
 7. Invalidate, with `net cache del`, the cache keys of every changed SID and of
    both its old and its new xid, as uid and as gid (`IDMAP/SID2XID/<sid>`,
    `IDMAP/UID2SID/<xid>`, `IDMAP/GID2SID/<xid>`), instead of flushing the whole
    cache. The new xid matters too: a reverse lookup of an xid nobody owns
    caches the fallback SID `S-1-22-1-<xid>` or `S-1-22-2-<xid>` for the full
-   cache lifetime, seven days by default (observed in the lab, section 8).
+   cache lifetime, seven days by default (observed in the lab, section 8). `net`
+   answers the same failure for a key that is not cached and for one it could not
+   delete, so the recorded keys are deleted again at the start of the next pass
+   when the pass is interrupted after its commit.
 8. Repair SYSVOL (5.4) for the recorded changes.
 
 Entries that disappear from the reference are not deleted locally. Deletion
@@ -291,7 +301,14 @@ Checked in the lab: Samba's `LoadParm` returns `'45'` for
 
 - `samba-sync-idmap verify` prints the divergence and changes nothing.
 - Before its first write on a controller, the module keeps a copy of
-  `idmap.ldb` made with `tdbbackup`.
+  `idmap.ldb`, taken inside the pass's transaction so that it is exactly the state
+  the pass starts from. The copy is made by a child process (`cp`): tdb holds the
+  transaction's locks as POSIX locks of the process, and opening then closing the
+  database file in the pass's own process would release them all. It is written
+  under a temporary name, flushed to disk and renamed, so a failed copy is never
+  taken for a backup.
+- Every failure exits 2, so that 1 keeps meaning a divergence found by `verify`.
+- A missing `idmap.ldb` is an error; the module never creates an empty one.
 - An unreachable reference, a snapshot whose range does not match, or a
   reference still holding provisional entries ends the pass with no change and
   a non-zero exit status.

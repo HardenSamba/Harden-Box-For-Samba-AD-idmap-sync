@@ -5,7 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from samba_sync_idmap import backup, cachekeys, idmapdb, netcache, planner, writer
+from samba_sync_idmap import backup, cachekeys, idmapdb, netcache, pending, planner
+from samba_sync_idmap import transaction, writer
 from samba_sync_idmap.errors import SyncError
 from samba_sync_idmap.plan import Plan
 from samba_sync_idmap.snapshot import Snapshot
@@ -37,8 +38,24 @@ def plan_against(db: Any, snapshot: Snapshot) -> Plan:
     return planner.build(snapshot, idmapdb.mappings(db), idmapdb.allocation(db), PROVISIONAL)
 
 
-# Writes the plan, keeping a first copy of the database, then deletes the cache
-# entries the changes made stale.
-def apply(db: Any, path: Path, plan: Plan, backup_dir: Path) -> None:
-    writer.apply(db, plan, lambda: backup.first_copy(path, backup_dir))
-    netcache.invalidate(cachekeys.keys(plan.changes))
+# The body of a pass, run inside its transaction: the state is read there, so no
+# allocation by Samba can slip in between the comparison and the writes.
+def write_pass(db: Any, path: Path, snapshot: Snapshot, state_dir: Path) -> Plan:
+    plan = plan_against(db, snapshot)
+    if plan.is_empty():
+        return plan
+    if not netcache.available():
+        raise SyncError(f"{netcache.NET} cannot be run, so stale cache entries would stay")
+    backup.first_copy(path, state_dir)
+    writer.write_plan(db, plan)
+    pending.record(state_dir, cachekeys.keys(plan.changes))
+    return plan
+
+
+# One pass: deletes the cache keys an interrupted pass left, writes the difference
+# in one transaction, then deletes the cache entries it made stale.
+def apply(db: Any, path: Path, snapshot: Snapshot, state_dir: Path) -> Plan:
+    pending.flush(state_dir)
+    plan = transaction.run(db, lambda: write_pass(db, path, snapshot, state_dir))
+    pending.flush(state_dir)
+    return plan
