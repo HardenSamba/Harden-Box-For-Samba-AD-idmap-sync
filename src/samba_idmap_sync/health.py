@@ -52,7 +52,8 @@ def problems(state: State, now: float) -> list[str]:
     read = last(state, "role") or state.started
     if now - read > 3 * state.role_check_seconds:
         reason = state.reasons.get("role")
-        found.append(f"the role has not been read since {when(read)}"
+        found.append((f"the role has not been read since {when(read)}" if read
+                      else "the role has never been read")
                      + (f": {reason}" if reason else ""))
     if state.holds is not None:
         problem = holder_problem(state, now) if state.holds else follower_problem(state, now)

@@ -447,6 +447,11 @@ default is written to the journal and kept in the state.
   the last promotion;
 - the role reads holder but the promotion has not succeeded within 10 minutes.
 
+It exits 2 and prints no state when the state file is missing, because the
+service never ran on the controller, or cannot be read, for instance when
+`status` is run without root: an empty state would read as a service that has
+not started.
+
 A promotion made without its handover is reported as a warning, which does not
 fail `status`. A failed command does not stop the service: an unreachable holder
 is a normal event, and the next attempt retries.
