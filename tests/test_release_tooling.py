@@ -66,3 +66,10 @@ def test_the_setup_checks_what_it_needs() -> None:
     assert '[ "$VISIBILITY" = public ]' in setup
     assert 'absent "repos/$REPOSITORY/releases/latest"' in setup
     assert "2>/dev/null || true)}" not in setup
+
+
+# The README gives the fingerprint of the archive's key, so a controller can
+# check the key it fetched before trusting it.
+def test_the_fingerprint_is_published() -> None:
+    assert "\n184F0008422B0243A01277A85F38FEA729531C76\n" in text("README.md")
+    assert "not created yet" not in text("README.md")
