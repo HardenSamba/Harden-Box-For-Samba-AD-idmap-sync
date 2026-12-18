@@ -95,8 +95,31 @@ role check. The module never writes `smb.conf`: on a HardenBox image the
 
 ## Installation
 
-On every domain controller, from the `.deb` attached to a
-[release](https://github.com/HardenSamba/samba-idmap-sync/releases):
+**From the APT archive.** Final releases are published in a signed APT archive,
+served from the `gh-pages` branch of this repository through GitHub Pages, for
+Debian 13 (`trixie`). Prereleases, 0.2.0 among them, are not published there:
+install them from their `.deb` (below). Add the archive once, then `apt upgrade`
+brings each new release:
+
+```sh
+sudo apt install ca-certificates curl gpg
+curl -fsSLo /tmp/hardensamba-samba-idmap-sync.gpg https://hardensamba.github.io/samba-idmap-sync/hardensamba-samba-idmap-sync.gpg \
+  && sudo install -m 0644 /tmp/hardensamba-samba-idmap-sync.gpg /usr/share/keyrings/hardensamba-samba-idmap-sync.gpg
+gpg --show-keys /usr/share/keyrings/hardensamba-samba-idmap-sync.gpg
+echo "deb [signed-by=/usr/share/keyrings/hardensamba-samba-idmap-sync.gpg] https://hardensamba.github.io/samba-idmap-sync trixie main" \
+  | sudo tee /etc/apt/sources.list.d/samba-idmap-sync.list
+sudo apt update
+sudo apt install samba-idmap-sync
+```
+
+`gpg --show-keys` prints the key's fingerprint on the line under `pub`. It must
+be the archive's, which is written here once the archive's key exists
+([docs/release.md](docs/release.md), section 3). A key with another fingerprint
+is not this archive's: delete it and the source file, and install nothing from
+the archive.
+
+**From a release's `.deb`**, on every domain controller, from the file attached
+to a [release](https://github.com/HardenSamba/samba-idmap-sync/releases):
 
 ```sh
 apt install ./samba-idmap-sync_0.2.0_all.deb
