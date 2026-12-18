@@ -17,6 +17,6 @@ class SyncError(RuntimeError):
 # on, ldb's included, and the whole traceback for anything else, which is a defect.
 def report(failure: Exception) -> None:
     if isinstance(failure, EXPECTED) or type(failure).__name__ == "LdbError":
-        print(f"samba-sync-idmap: {failure}", file=sys.stderr)
+        print(f"samba-idmap-sync: {failure}", file=sys.stderr)
     else:
         traceback.print_exc()

@@ -5,10 +5,10 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from samba_sync_idmap import durable
-from samba_sync_idmap.errors import SyncError
+from samba_idmap_sync import durable
+from samba_idmap_sync.errors import SyncError
 
-SUFFIX = ".before-samba-sync-idmap"
+SUFFIX = ".before-samba-idmap-sync"
 CP = "/usr/bin/cp"
 
 
@@ -22,11 +22,11 @@ def copy_in_child(source: Path, target: Path) -> None:
         raise SyncError(f"cannot copy {source} to {target}: {result.stderr.strip()}")
 
 
-# Copies the database into the directory unless a complete copy is already there,
-# and returns the copy made, if any. Called inside the pass's transaction, which
-# keeps every other writer out, so the copy is the state the pass starts from.
-def first_copy(source: Path, directory: Path) -> Path | None:
-    target = directory / f"{source.name}{SUFFIX}"
+# Copies the database unless a complete copy under this controller's identity is
+# already there, and returns the copy made, if any. Called inside the transaction,
+# so the copy is exactly the state the write starts from.
+def first_copy(source: Path, directory: Path, identity: str) -> Path | None:
+    target = directory / f"{source.name}.{identity.rsplit('/', 1)[-1]}{SUFFIX}"
     if target.exists():
         return None
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)

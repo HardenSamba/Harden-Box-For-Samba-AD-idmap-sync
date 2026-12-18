@@ -1,0 +1,76 @@
+"""The commands of the role: role, promote, demote, check, serve."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from typing import Any
+
+from samba_idmap_sync import context, decide, lock, pending, role, serving, snapshot, state
+from samba_idmap_sync import transitions
+from samba_idmap_sync.errors import SyncError
+from samba_idmap_sync.observation import Observation
+
+
+# Prints what the local directory says about the role, as one JSON line.
+def show_role(lp: Any, args: argparse.Namespace) -> int:
+    print(json.dumps(role.observe(lp).as_dict(), sort_keys=True))
+    return 0
+
+
+# The previous holder's snapshot. Its failure is told apart from any other, since
+# only a failed handover lets the service give it up (design 5.2).
+def handover(args: argparse.Namespace, seen: Observation) -> snapshot.Snapshot | None:
+    if not args.source:
+        return None
+    try:
+        return context.fetch(args.source, seen.settings, args)
+    except Exception as failure:
+        raise SyncError(f"{decide.HANDOVER_FAILED} {args.source} failed: {failure}") from failure
+
+
+# Promotes or demotes this controller under the lock, refusing when the directory
+# says otherwise, or when the role version is not the one the service decided on.
+def transition(lp: Any, args: argparse.Namespace) -> int:
+    with lock.exclusive(args.lock):
+        seen = role.observe(lp)
+        pending.flush(args.state_dir, context.gencache(lp))
+        if seen.holds != (args.command == "promote"):
+            raise SyncError(f"the directory does not allow a {args.command} here")
+        db, target = context.open_target(lp, args, seen.identity)
+        if args.command == "demote":
+            transitions.demote(db, target)
+            return 0
+        if args.version not in (None, seen.version):
+            raise SyncError(f"the role version is now {seen.version}, not {args.version}")
+        transitions.promote(db, target, handover(args, seen), args.adopt, seen.version)
+    return 0
+
+
+# Succeeds when this controller holds the role and its database is in the
+# reference layout.
+def check(lp: Any, args: argparse.Namespace) -> int:
+    seen = role.observe(lp)
+    db, _ = context.open_target(lp, args, seen.identity)
+    if not seen.holds or not transitions.reference_layout(db):
+        raise SyncError("CN=CONFIG is not the reference range, or provisional entries remain")
+    print("the database is in the reference layout")
+    return 0
+
+
+# Prints this controller's snapshot: reference when it holds the role and its
+# promotion at the current version is recorded, handover otherwise. A failure is
+# also written to standard output, the only channel the caller sees.
+def serve(lp: Any, args: argparse.Namespace) -> int:
+    try:
+        seen = role.observe(lp)
+        recorded = state.load(args.state_dir)
+        db, _ = context.open_target(lp, args, seen.identity)
+        promoted = seen.holds and recorded.identity == seen.identity and \
+            recorded.promoted_version == seen.version and transitions.reference_layout(db)
+        sys.stdout.write(snapshot.dump(serving.snapshot_of(db, promoted)))
+    except Exception as failure:
+        print(json.dumps({"error": str(failure)}))
+        raise
+    return 0

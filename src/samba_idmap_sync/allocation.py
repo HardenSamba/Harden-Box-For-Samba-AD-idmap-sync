@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from samba_sync_idmap.xidrange import XidRange
+from samba_idmap_sync.xidrange import XidRange
 
 
 # The range Samba allocates new identifiers from, and the next one it will hand out.

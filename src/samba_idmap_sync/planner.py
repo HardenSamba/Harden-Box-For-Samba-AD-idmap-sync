@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from samba_sync_idmap import allocation
-from samba_sync_idmap.allocation import Allocation
-from samba_sync_idmap.change import ADD, EVICT, MODIFY, Change
-from samba_sync_idmap.mapping import Mapping
-from samba_sync_idmap.plan import Plan
-from samba_sync_idmap.snapshot import Snapshot
-from samba_sync_idmap.xidrange import XidRange
+from samba_idmap_sync import allocation
+from samba_idmap_sync.allocation import Allocation
+from samba_idmap_sync.change import ADD, EVICT, MODIFY, Change
+from samba_idmap_sync.mapping import Mapping
+from samba_idmap_sync.plan import Plan
+from samba_idmap_sync.snapshot import Snapshot
+from samba_idmap_sync.xidrange import XidRange
 
 
 # The change one reference mapping requires locally, or None when the entry agrees.
@@ -39,6 +39,17 @@ def evictions(snapshot: Snapshot, local: list[Mapping]) -> list[Change]:
             if item.sid not in sids and item.xid in xids]
 
 
+# The changes that make every SID of the snapshot map locally as in the snapshot,
+# fixed provisioning mappings aside.
+def differences(snapshot: Snapshot, local: list[Mapping], provisional: XidRange) -> tuple[
+        Change, ...]:
+    by_sid = {item.sid: item for item in local}
+    ranges = (snapshot.reference, provisional)
+    updates = [change_for(item, by_sid.get(item.sid)) for item in snapshot.mappings
+               if not fixed(by_sid.get(item.sid), ranges)]
+    return tuple(evictions(snapshot, local)) + tuple(c for c in updates if c is not None)
+
+
 # What a pass must write so that every SID of the snapshot maps locally as on the
 # reference, and so that this controller allocates in the provisional range.
 def build(snapshot: Snapshot, local: list[Mapping], current: Allocation,
@@ -47,9 +58,6 @@ def build(snapshot: Snapshot, local: list[Mapping], current: Allocation,
     ranges = (snapshot.reference, provisional)
     held = tuple(by_sid[item.sid] for item in snapshot.mappings
                  if fixed(by_sid.get(item.sid), ranges))
-    skipped = {item.sid for item in held}
-    updates = [change_for(item, by_sid.get(item.sid)) for item in snapshot.mappings
-               if item.sid not in skipped]
-    changes = tuple(evictions(snapshot, local)) + tuple(c for c in updates if c is not None)
     wanted = allocation.target(current, provisional, (item.xid for item in local))
-    return Plan(changes, held, None if wanted == current else wanted)
+    return Plan(differences(snapshot, local, provisional), held,
+                None if wanted == current else wanted)

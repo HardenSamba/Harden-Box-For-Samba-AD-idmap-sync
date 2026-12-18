@@ -1,4 +1,4 @@
-# samba-sync-idmap: project instructions
+# samba-idmap-sync: project instructions
 
 ## 1. What this repository is
 

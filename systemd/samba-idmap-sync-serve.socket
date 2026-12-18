@@ -1,0 +1,15 @@
+[Unit]
+Description=Serve this controller's idmap.ldb snapshot to the other controllers
+Documentation=https://github.com/HardenSamba/samba-idmap-sync
+
+[Socket]
+ListenStream=/run/samba-idmap-sync/serve.sock
+SocketUser=root
+SocketGroup=samba-idmap-sync
+SocketMode=0660
+DirectoryMode=0755
+Accept=yes
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target

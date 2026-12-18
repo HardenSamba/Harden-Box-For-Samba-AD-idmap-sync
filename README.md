@@ -1,4 +1,4 @@
-# samba-sync-idmap
+# samba-idmap-sync
 
 > Keeps `idmap.ldb` on every Samba domain controller aligned with the PDC
 > emulator holder, entry by entry and without restarting Samba.
@@ -32,23 +32,28 @@ SYSVOL files whose mappings changed without resetting their permissions.
 
 ## Status
 
-**Early development, version 0.1.0. Not ready for production use.**
+**Early development, version 0.2.0. Not ready for production use.**
 
-What exists today, tested offline against a throwaway `idmap.ldb`:
+What exists today, tested offline against throwaway databases:
 
-- `samba-sync-idmap export`, on the PDC emulator holder, prints its mappings in
-  the reference range as a snapshot (JSON lines). It refuses while a role
-  transfer is unfinished.
-- `samba-sync-idmap verify --snapshot FILE` prints what a pass would write and
-  writes nothing.
-- `samba-sync-idmap apply --snapshot FILE` writes the difference into
-  `idmap.ldb` in one transaction, moves the controller's allocation to the
-  provisional range, keeps a first copy of the database and deletes the cache
-  entries the changes made stale.
+- `samba-idmap-sync.service` runs on every domain controller. Every 30 seconds
+  it reads, in the local directory, who holds the PDC emulator role and the
+  version of the last role change, and acts on it:
+  - on the holder, it promotes the database once (handover from the previous
+    holder, renumbering of provisional entries, reference range), then checks
+    it every interval;
+  - on every other controller, it moves the allocation to the provisional range
+    and pulls the holder's mappings over SSH every interval.
+- `samba-idmap-sync-serve.socket` answers the other controllers' requests, one
+  root `serve` per connection, reached through an SSH account forced to run the
+  unprivileged `relay`.
+- `samba-idmap-sync status` exits non-zero when the service is not doing its job.
+- `samba-idmap-sync verify --snapshot FILE` prints what a pass would write and
+  writes nothing; `apply --snapshot FILE` and `sync` run one pass by hand.
 
-What is **not** built yet: the SSH transport, the systemd service and its
-interval, the SYSVOL repair, the renumbering after a role transfer, and Debian
-packaging.
+What is **not** built yet: the SYSVOL repair, the commands that record host
+keys and check the SSH trust between controllers, and Debian packaging. Nothing
+of 0.2.0 has run on a domain controller yet.
 
 The mechanism the pass rests on was checked on a running domain controller.
 The design, those results and what is still unchecked are in
@@ -61,23 +66,26 @@ The design, those results and what is still unchecked are in
 - Every other controller allocates its own identifiers in a separate
   provisional range, 4000001 to 5000000, so it never collides with the
   reference.
-- A systemd service, `samba-sync-idmap.service`, runs on every domain
-  controller and starts with Samba. Every 30 minutes by default, and just before
-  a SYSVOL replication pass, each controller other than the reference pulls the
-  reference's mappings over SSH. It applies the difference to its `idmap.ldb` in
-  one transaction.
+- A systemd service, `samba-idmap-sync.service`, runs on every domain
+  controller and starts with Samba. It reads the role every 30 seconds, so a
+  controller that becomes or stops being the PDC emulator holder changes
+  behaviour on its own. Every 30 minutes by default, each controller other than
+  the reference pulls the reference's mappings over SSH and applies the
+  difference to its `idmap.ldb` in one transaction.
 - The cache entries of the changed mappings are invalidated, and the SYSVOL
   files that carried an old identifier get their POSIX ACL recomputed from their
   stored NT descriptor.
 
-The interval, in minutes, is a parametric option of the `[global]` section of
-`smb.conf`, read again at every cycle. The module never writes `smb.conf`: on a
-HardenBox image the `hb-sambaad` template sets it, and elsewhere the
-administrator adds it.
+The interval, in minutes, the role-check period, in seconds, and the SSH port are
+parametric options of the `[global]` section of `smb.conf`, read again at every
+role check. The module never writes `smb.conf`: on a HardenBox image the
+`hb-sambaad` template sets them, and elsewhere the administrator adds them.
 
 ```ini
 [global]
-    sync idmap:interval = 30
+    idmap sync:interval = 30
+    idmap sync:role check = 30
+    idmap sync:ssh port = 22
 ```
 
 ## Related modules

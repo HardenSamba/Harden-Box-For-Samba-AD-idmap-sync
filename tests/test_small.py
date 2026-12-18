@@ -11,13 +11,13 @@ from pathlib import Path
 import pytest
 
 from conftest import sid
-from samba_sync_idmap import backup, cachekeys, durable, lock, netcache, pending, role
-from samba_sync_idmap.change import EVICT, MODIFY, Change
-from samba_sync_idmap.errors import SyncError
+from samba_idmap_sync import backup, cachekeys, durable, lock, netcache, pending, role
+from samba_idmap_sync.change import EVICT, MODIFY, Change
+from samba_idmap_sync.errors import SyncError
 
 SRC = str(Path(__file__).resolve().parents[1] / "src")
 GENCACHE = Path("/nonexistent/gencache.tdb")
-HOLD = ("import sys, time\nfrom pathlib import Path\nfrom samba_sync_idmap import lock\n"
+HOLD = ("import sys, time\nfrom pathlib import Path\nfrom samba_idmap_sync import lock\n"
         "with lock.exclusive(Path(sys.argv[1])):\n    print('held', flush=True)\n"
         "    time.sleep(60)\n")
 
@@ -52,17 +52,19 @@ def test_invalidate_runs_net_per_key() -> None:
 def test_backup_is_made_once(tmp_path: Path) -> None:
     source = tmp_path / "idmap.ldb"
     source.write_bytes(b"first")
-    made = backup.first_copy(source, tmp_path / "state")
+    made = backup.first_copy(source, tmp_path / "state", "domain/guid")
     source.write_bytes(b"second")
-    assert made is not None and backup.first_copy(source, tmp_path / "state") is None
+    assert made is not None and made.name == f"idmap.ldb.guid{backup.SUFFIX}"
+    assert backup.first_copy(source, tmp_path / "state", "domain/guid") is None
+    assert backup.first_copy(source, tmp_path / "state", "domain/other") is not None
     assert made.read_bytes() == b"first"
 
 
 # A copy that failed leaves no file under the backup's name, so the next pass tries again.
 def test_failed_backup_is_not_kept(tmp_path: Path) -> None:
     with pytest.raises(SyncError, match="cannot copy"):
-        backup.first_copy(tmp_path / "missing.ldb", tmp_path / "state")
-    assert not (tmp_path / "state" / f"missing.ldb{backup.SUFFIX}").exists()
+        backup.first_copy(tmp_path / "missing.ldb", tmp_path / "state", "domain/guid")
+    assert not list((tmp_path / "state").iterdir())
 
 
 # Recorded keys survive until a flush deletes them from the cache, once.
@@ -137,3 +139,24 @@ def test_lock_is_released(tmp_path: Path) -> None:
 def test_same_dn() -> None:
     assert role.same_dn("CN=NTDS Settings,CN=DC1,DC=example", "cn=ntds settings, cn=dc1,dc=EXAMPLE")
     assert not role.same_dn("CN=NTDS Settings,CN=DC1", "CN=NTDS Settings,CN=DC2")
+
+
+# A flush records what is left after every chunk: interrupted, it resumes where it
+# stopped instead of starting over.
+def test_flush_makes_progress(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    deleted: list[str] = []
+
+    # Deletes keys until the 250th, then dies as a killed process would.
+    def net(command: list[str]) -> int:
+        if len(deleted) == 250:
+            raise KeyboardInterrupt
+        deleted.append(command[-1])
+        return 0
+
+    monkeypatch.setattr(netcache, "run", net)
+    monkeypatch.setattr(netcache, "available", lambda gencache: True)
+    pending.record(tmp_path, [f"K{number}" for number in range(500)])
+    with pytest.raises(KeyboardInterrupt):
+        pending.flush(tmp_path, GENCACHE)
+    left = (tmp_path / pending.NAME).read_text().split()
+    assert left == [f"K{number}" for number in range(pending.CHUNK, 500)]

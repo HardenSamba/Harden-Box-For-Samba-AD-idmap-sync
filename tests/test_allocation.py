@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from samba_sync_idmap import allocation
-from samba_sync_idmap.allocation import Allocation
-from samba_sync_idmap.xidrange import PROVISIONAL, REFERENCE
+from samba_idmap_sync import allocation
+from samba_idmap_sync.allocation import Allocation
+from samba_idmap_sync.xidrange import PROVISIONAL, REFERENCE
 
 
 # A controller that never allocated starts at the bottom of the range.

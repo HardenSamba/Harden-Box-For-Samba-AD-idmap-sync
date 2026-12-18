@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from conftest import both, reference, sid
-from samba_sync_idmap import planner
-from samba_sync_idmap.allocation import Allocation
-from samba_sync_idmap.change import ADD, EVICT, MODIFY, Change
-from samba_sync_idmap.mapping import Mapping
-from samba_sync_idmap.xidrange import PROVISIONAL, REFERENCE
+from samba_idmap_sync import planner
+from samba_idmap_sync.allocation import Allocation
+from samba_idmap_sync.change import ADD, EVICT, MODIFY, Change
+from samba_idmap_sync.mapping import Mapping
+from samba_idmap_sync.xidrange import PROVISIONAL, REFERENCE
 
 SETTLED = Allocation(PROVISIONAL, 4000001)
 

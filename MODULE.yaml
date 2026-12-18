@@ -1,8 +1,8 @@
-name: samba-sync-idmap
+name: samba-idmap-sync
 summary: >
   Keeps idmap.ldb on every Samba domain controller aligned with the PDC emulator
   holder, entry by entry and without restarting Samba.
-version: 0.1.0
+version: 0.2.0
 
 language:
   primary: python
@@ -22,24 +22,28 @@ requires:
     - tdb-tools
     - openssh-client
     - openssh-server
-    - sudo
 
 provides:
   systemd_units:
-    - samba-sync-idmap.service
+    - samba-idmap-sync.service
+    - samba-idmap-sync-serve.socket
+    - samba-idmap-sync-serve@.service
   commands:
-    - samba-sync-idmap
+    - samba-idmap-sync
 
 writes:
-  config_dir: /etc/hardensamba/samba-sync-idmap/
+  config_dir: /etc/hardensamba/samba-idmap-sync/
   paths:
     - /var/lib/samba/private/idmap.ldb
     - /var/cache/samba/gencache.tdb
     - /var/lib/samba/sysvol
-    - /var/lib/samba-sync-idmap
-    - /etc/sudoers.d/samba-sync-idmap
-    - /run/samba-sync-idmap.lock
-    - /lib/systemd/system/samba-sync-idmap.service
+    - /var/lib/samba-idmap-sync
+    - /var/lib/samba-idmap-sync-ssh
+    - /run/samba-idmap-sync.lock
+    - /run/samba-idmap-sync
+    - /lib/systemd/system/samba-idmap-sync.service
+    - /lib/systemd/system/samba-idmap-sync-serve.socket
+    - /lib/systemd/system/samba-idmap-sync-serve@.service
   service_accounts:
-    - samba-sync-idmap
+    - samba-idmap-sync
   directory_objects: []

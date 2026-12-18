@@ -1,0 +1,11 @@
+[Unit]
+Description=Serve one idmap.ldb snapshot to another controller
+Documentation=https://github.com/HardenSamba/samba-idmap-sync
+
+[Service]
+ExecStart=/usr/sbin/samba-idmap-sync serve
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=300
+CollectMode=inactive-or-failed
