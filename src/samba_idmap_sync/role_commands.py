@@ -7,8 +7,10 @@ import json
 import sys
 from typing import Any
 
-from samba_idmap_sync import context, lock, pending, role, serving, snapshot, state, transitions
+from samba_idmap_sync import context, decide, lock, pending, role, serving, snapshot, state
+from samba_idmap_sync import transitions
 from samba_idmap_sync.errors import SyncError
+from samba_idmap_sync.observation import Observation
 
 
 # Prints what the local directory says about the role, as one JSON line.
@@ -17,21 +19,32 @@ def show_role(lp: Any, args: argparse.Namespace) -> int:
     return 0
 
 
+# The previous holder's snapshot. Its failure is told apart from any other, since
+# only a failed handover lets the service give it up (design 5.2).
+def handover(args: argparse.Namespace, seen: Observation) -> snapshot.Snapshot | None:
+    if not args.source:
+        return None
+    try:
+        return context.fetch(args.source, seen.settings, args)
+    except Exception as failure:
+        raise SyncError(f"{decide.HANDOVER_FAILED} {args.source} failed: {failure}") from failure
+
+
 # Promotes or demotes this controller under the lock, refusing when the directory
-# says otherwise. A promotion first fetches the handover, when a source is given.
+# says otherwise, or when the role version is not the one the service decided on.
 def transition(lp: Any, args: argparse.Namespace) -> int:
     with lock.exclusive(args.lock):
         seen = role.observe(lp)
         pending.flush(args.state_dir, context.gencache(lp))
-        db, target = context.open_target(lp, args, seen.identity)
         if seen.holds != (args.command == "promote"):
             raise SyncError(f"the directory does not allow a {args.command} here")
+        db, target = context.open_target(lp, args, seen.identity)
         if args.command == "demote":
-            plan = transitions.demote(db, target)
-        else:
-            handover = context.fetch(args.source, seen.settings, args) if args.source else None
-            plan = transitions.promote(db, target, handover, args.adopt)
-    print("\n".join(plan.describe()) or "nothing to change")
+            transitions.demote(db, target)
+            return 0
+        if args.version not in (None, seen.version):
+            raise SyncError(f"the role version is now {seen.version}, not {args.version}")
+        transitions.promote(db, target, handover(args, seen), args.adopt, seen.version)
     return 0
 
 

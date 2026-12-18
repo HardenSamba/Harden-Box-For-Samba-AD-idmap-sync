@@ -25,6 +25,8 @@ def check_role(current: State, options: list[str], skip: bool) -> tuple[
                          reasons={**current.reasons, "role": why})
         return failed, None, None
     seen = observation.from_dict(json.loads(out))
+    for problem in seen.settings.problems:
+        print(f"smb.conf: {problem}", flush=True)
     stepped, action = decide.step(current, seen, now, skip)
     return stepped, action, seen
 
@@ -53,21 +55,25 @@ def summary(current: State) -> str:
     marks = current.marks
     failures = [f"{name}: {why}" for name, why in current.reasons.items()
                 if marks.get(f"{name}_error", -1.0) > marks.get(f"{name}_ok", -1.0)]
-    notes = failures[:1] + ([current.warning] if current.warning else [])
+    notes = failures[:1] + ([current.warning] if current.warning else []) + \
+        current.config_problems[:1]
     return "; ".join([f"{current.mode or 'starting'}, holder {current.holder}", *notes])
 
 
-# One turn of the loop: a role check, the commands it calls for, the state saved
-# and reported, then a wait. SIGHUP cuts the wait short and makes a pass and a
-# check due.
+# One turn: a role check, saved and reported at once (the unit is ready after the
+# first), the commands it calls for, then a wait that SIGHUP cuts short, making a
+# pass and a check due. A skip request lasts only while a promotion is pending.
 def turn(current: State, options: list[str], state_dir: Path, wake: int) -> State:
     current, action, seen = check_role(current, options, (state_dir / SKIP).exists())
-    if seen is not None:
-        current = work(current, action, seen, options, state_dir)
     state.save(state_dir, current)
     sdnotify.notify(f"READY=1\nSTATUS={summary(current)}")
+    if seen is not None and (action is None or action.name != PROMOTE):
+        (state_dir / SKIP).unlink(missing_ok=True)
+    if seen is not None:
+        current = work(current, action, seen, options, state_dir)
+        sdnotify.notify(f"STATUS={summary(current)}")
     if signals.wait(wake, current.role_check_seconds):
-        current = replace(current, pass_due=True, next_check=0.0)
+        current = replace(current, pass_due=True, check_due=True)
     return current
 
 

@@ -139,3 +139,21 @@ def test_backup_keeps_the_transaction_locked(tmp_path: Path, cache: list[str]) -
         writer_process.wait(timeout=2)
     db.transaction_commit()
     assert writer_process.wait(timeout=30) == 0
+
+
+# Every committed change reaches the journal before the cache flush, which may fail.
+def test_changes_are_journaled_before_the_flush(tmp_path: Path, cache: list[str],
+                                                 monkeypatch: pytest.MonkeyPatch,
+                                                 capsys: pytest.CaptureFixture[str]) -> None:
+    from samba_idmap_sync import pending
+
+    db = database(tmp_path / "idmap.ldb", {1100: 3000002})
+
+    # Fails as a flush that cannot reach net would.
+    def broken(state_dir: Path, gencache: Path) -> int:
+        raise SyncError("net is gone")
+
+    monkeypatch.setattr(pending, "flush", broken)
+    with pytest.raises(SyncError):
+        passes.apply(db, target(tmp_path), reference(both(1100, 3000001)))
+    assert f"modify {sid(1100)} 3000002 -> 3000001" in capsys.readouterr().out

@@ -43,3 +43,44 @@ def test_role_unread() -> None:
     assert health.problems(state, START + 80) == []
     assert health.problems(state, START + 100) == [
         f"the role has not been read since {START:.0f}: no sam"]
+
+
+# Every threshold on both sides: the follower's twice the interval, the holder's
+# check, the role's three periods and the promotion's 10 minutes. A warning never
+# fails status.
+def test_thresholds() -> None:
+    follower = State(started=START, holds=False, mode=decide.FOLLOWER,
+                     marks={"pull_ok": START + 10})
+    at = START + 10 + 3600
+    assert health.problems(replace(follower, marks={**follower.marks, "role_ok": at}), at) == []
+    assert health.problems(replace(follower, marks={**follower.marks, "role_ok": at + 1}),
+                           at + 1) != []
+    holder = State(started=START, holds=True, mode=decide.REFERENCE, seen_version=1,
+                   promoted_version=1, warning="promoted without the handover",
+                   marks={"promote_ok": START})
+    assert health.problems(replace(holder, marks={**holder.marks, "role_ok": START + 3600}),
+                           START + 3600) == []
+    assert health.problems(replace(holder, marks={**holder.marks, "role_ok": START + 3601}),
+                           START + 3601) == [f"no check has succeeded since {START:.0f}"]
+    assert health.problems(State(started=START), START + 90) == []
+    pending = State(started=START, holds=True, change_seen=START, marks={"role_ok": START + 600})
+    assert health.problems(pending, START + 600) == []
+    assert health.problems(replace(pending, marks={"role_ok": START + 601}), START + 601) == [
+        "the promotion has not succeeded"]
+
+
+# A holder promoted again ignores the checks of its earlier term.
+def test_new_term_ignores_old_checks() -> None:
+    state = State(started=START, holds=True, mode=decide.REFERENCE, seen_version=3,
+                  promoted_version=3, reasons={"check": "old"},
+                  marks={"check_ok": START, "check_error": START + 50,
+                         "promote_ok": START + 90000, "role_ok": START + 90060})
+    assert health.problems(state, START + 90060) == []
+
+
+# A follower with a pass before the last role change but none since fails status
+# 10 minutes after the change.
+def test_pass_before_the_change_does_not_count() -> None:
+    state = State(started=START, holds=False, mode=decide.FOLLOWER, change_seen=START + 100,
+                  marks={"pull_ok": START + 50, "role_ok": START + 701})
+    assert health.problems(state, START + 701) == [f"no pass has succeeded since {START + 100:.0f}"]

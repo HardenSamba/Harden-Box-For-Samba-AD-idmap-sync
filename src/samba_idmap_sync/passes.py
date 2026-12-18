@@ -42,9 +42,13 @@ def write(db: Any, target: Target, plan: Plan) -> Plan:
 
 
 # Plans and writes in one transaction: the state is read inside it, so no
-# allocation by Samba can slip in between. Then deletes the cache entries made stale.
-def commit(db: Any, target: Target, planning: Callable[[], Plan]) -> Plan:
+# allocation by Samba can slip in between. Then journals every change, runs what
+# must follow the commit, and deletes the cache entries made stale.
+def commit(db: Any, target: Target, planning: Callable[[], Plan],
+           committed: Callable[[], None] = lambda: None) -> Plan:
     plan = transaction.run(db, lambda: write(db, target, planning()))
+    print("\n".join(plan.describe()) or "nothing to change", flush=True)
+    committed()
     pending.flush(target.state_dir, target.gencache)
     return plan
 

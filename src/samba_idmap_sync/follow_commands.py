@@ -45,8 +45,7 @@ def follow(lp: Any, args: argparse.Namespace, host: str | None) -> int:
         wanted = read_snapshot(snapshot_file) if snapshot_file else context.fetch(
             host or seen.holder, seen.settings, args)
         db, target = context.open_target(lp, args, seen.identity)
-        plan = passes.apply(db, target, wanted)
-    print("\n".join(plan.describe()) or "in agreement with the reference")
+        passes.apply(db, target, wanted)
     return 0
 
 

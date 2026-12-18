@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from samba_idmap_sync.decide import FAST_RETRY, FOLLOWER, REFERENCE
+from samba_idmap_sync.decide import FAST_RETRY, REFERENCE
 from samba_idmap_sync.state import State
 
 
@@ -30,7 +30,7 @@ def holder_problem(state: State, now: float) -> str | None:
     if state.mode != REFERENCE or state.promoted_version != state.seen_version:
         late = now - (state.change_seen or state.started) > FAST_RETRY
         return "the promotion has not succeeded" if late else None
-    checked = last(state, "check") or last(state, "promote") or state.started
+    checked = max(last(state, "check") or 0.0, last(state, "promote") or 0.0, state.started)
     if state.marks.get("check_error", -1.0) > checked:
         return f"the last check failed: {state.reasons.get('check', '')}"
     if now - checked > 2 * state.interval_minutes * 60:
@@ -46,7 +46,7 @@ def problems(state: State, now: float) -> list[str]:
     if now - read > 3 * state.role_check_seconds:
         found.append(f"the role has not been read since {read:.0f}: "
                      f"{state.reasons.get('role', '')}")
-    if state.holds is not None and state.mode in (FOLLOWER, REFERENCE, None):
+    if state.holds is not None:
         problem = holder_problem(state, now) if state.holds else follower_problem(state, now)
         found += [problem] if problem else []
     return found

@@ -139,3 +139,24 @@ def test_lock_is_released(tmp_path: Path) -> None:
 def test_same_dn() -> None:
     assert role.same_dn("CN=NTDS Settings,CN=DC1,DC=example", "cn=ntds settings, cn=dc1,dc=EXAMPLE")
     assert not role.same_dn("CN=NTDS Settings,CN=DC1", "CN=NTDS Settings,CN=DC2")
+
+
+# A flush records what is left after every chunk: interrupted, it resumes where it
+# stopped instead of starting over.
+def test_flush_makes_progress(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    deleted: list[str] = []
+
+    # Deletes keys until the 250th, then dies as a killed process would.
+    def net(command: list[str]) -> int:
+        if len(deleted) == 250:
+            raise KeyboardInterrupt
+        deleted.append(command[-1])
+        return 0
+
+    monkeypatch.setattr(netcache, "run", net)
+    monkeypatch.setattr(netcache, "available", lambda gencache: True)
+    pending.record(tmp_path, [f"K{number}" for number in range(500)])
+    with pytest.raises(KeyboardInterrupt):
+        pending.flush(tmp_path, GENCACHE)
+    left = (tmp_path / pending.NAME).read_text().split()
+    assert left == [f"K{number}" for number in range(pending.CHUNK, 500)]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import sys
+from dataclasses import replace
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -87,9 +88,27 @@ def test_serve(tmp_path: Path, options: list[str], monkeypatch: pytest.MonkeyPat
     capsys.readouterr()
     assert cli.main([*options, "serve"]) == 0
     assert snapshot.parse(capsys.readouterr().out) == handover(both(1100, 3000001))
+    state.save(tmp_path / "state", State(identity="S-1-5-21-9/other", promoted_version=4))
+    assert cli.main([*options, "serve"]) == 0
+    assert snapshot.parse(capsys.readouterr().out).source == snapshot.HANDOVER
     state.save(tmp_path / "state", State(identity=IDENTITY, promoted_version=4))
     assert cli.main([*options, "serve"]) == 0
     assert snapshot.parse(capsys.readouterr().out) == reference(both(1100, 3000001))
+    monkeypatch.setattr(role, "observe", lambda lp: replace(seen("dc2", version=4)))
+    assert cli.main([*options, "serve"]) == 0
+    assert snapshot.parse(capsys.readouterr().out).source == snapshot.HANDOVER
+
+
+# A promoted holder whose database holds a provisional entry serves only a handover.
+def test_serve_needs_the_reference_layout(tmp_path: Path, options: list[str],
+                                         monkeypatch: pytest.MonkeyPatch,
+                                         capsys: pytest.CaptureFixture[str]) -> None:
+    database(tmp_path / "idmap.ldb", {1100: 3000001, 1200: 4000001})
+    monkeypatch.setattr(role, "observe", lambda lp: seen("dc1", version=4))
+    state.save(tmp_path / "state", State(identity=IDENTITY, promoted_version=4))
+    capsys.readouterr()
+    assert cli.main([*options, "serve"]) == 0
+    assert snapshot.parse(capsys.readouterr().out).source == snapshot.HANDOVER
 
 
 # A serving failure is written to standard output, where the puller reads it.
@@ -125,8 +144,26 @@ def test_transitions_follow_the_directory(tmp_path: Path, options: list[str],
     monkeypatch.setattr(role, "observe", lambda lp: seen("dc1"))
     assert cli.main([*options, "demote"]) == 2
     assert cli.main([*options, "check"]) == 2
-    assert cli.main([*options, "promote"]) == 0
+    assert cli.main([*options, "promote", "--version", "7"]) == 2
+    assert cli.main([*options, "promote", "--version", "1"]) == 0
     assert cli.main([*options, "check"]) == 0
+
+
+# A handover that cannot be fetched fails the promotion with a reason the service
+# recognises as a failed handover.
+def test_failed_handover_is_named(tmp_path: Path, options: list[str],
+                                  monkeypatch: pytest.MonkeyPatch,
+                                  capsys: pytest.CaptureFixture[str]) -> None:
+    database(tmp_path / "idmap.ldb", {1100: 3000002})
+    monkeypatch.setattr(role, "observe", lambda lp: seen("dc1"))
+
+    # Fails as an unreachable controller does.
+    def unreachable(host: str, port: int, directory: Path) -> str:
+        raise SyncError("connection refused")
+
+    monkeypatch.setattr(transport, "fetch", unreachable)
+    assert cli.main([*options, "promote", "--from", "dc2"]) == 2
+    assert "handover from dc2 failed: connection refused" in capsys.readouterr().err
 
 
 # apply writes while holding the lock, and verify never takes it.

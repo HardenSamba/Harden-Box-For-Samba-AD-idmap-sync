@@ -30,8 +30,8 @@ class State:
     change_seen: float | None = None
     started: float = 0.0
     pass_due: bool = True
-    next_pass: float = 0.0
-    next_check: float = 0.0
+    check_due: bool = False
+    config_problems: list[str] = field(default_factory=list)
     marks: dict[str, float] = field(default_factory=dict)
     reasons: dict[str, str] = field(default_factory=dict)
     warning: str | None = None

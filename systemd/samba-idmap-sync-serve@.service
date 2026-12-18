@@ -8,3 +8,4 @@ StandardInput=socket
 StandardOutput=socket
 StandardError=journal
 RuntimeMaxSec=300
+CollectMode=inactive-or-failed

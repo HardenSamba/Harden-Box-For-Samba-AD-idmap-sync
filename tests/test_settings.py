@@ -37,9 +37,12 @@ def test_read() -> None:
 # configured port and asks for the relay.
 def test_ssh_command() -> None:
     line = transport.command("dc2.example", 2222, Path("/cfg"))
-    assert line[:5] == [transport.SSH, "-F", "/dev/null", "-p", "2222"]
-    assert "UserKnownHostsFile=/cfg/known_hosts" in line and line[-2:] == [
-        "samba-idmap-sync@dc2.example", "relay"]
+    assert line == [transport.SSH, "-F", "/dev/null", "-p", "2222", "-o", "BatchMode=yes",
+                    "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=/cfg/known_hosts",
+                    "-o", "GlobalKnownHostsFile=/dev/null", "-o", "IdentitiesOnly=yes",
+                    "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15",
+                    "-o", "ServerAliveCountMax=4", "-i", "/cfg/id_ed25519", "-T", "--",
+                    "samba-idmap-sync@dc2.example", "relay"]
 
 
 # The source survives a round trip; an unknown source and a serving error are refused.

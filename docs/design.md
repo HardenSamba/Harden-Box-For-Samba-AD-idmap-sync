@@ -154,16 +154,20 @@ The service acts on what it reads:
      holder allocated since this controller's last pull. Any snapshot the
      previous holder serves is accepted, `reference` or `handover` (5.5): a
      previous holder that has not noticed the change yet still answers
-     `reference`, with the same content. When the handover fails, it is retried
-     at every role check for 2 minutes after the change was first seen; then the
-     promotion goes ahead without it, and the service reports a warning naming
-     the previous holder and the reason. `samba-idmap-sync
+     `reference`, with the same content. When the handover itself fails, it is
+     retried at every role check; once 2 minutes have passed since the change
+     was first seen, the promotion goes ahead without it, and the service reports
+     a warning naming the previous holder and the reason. A promotion that fails
+     for another reason, such as a full disk, keeps asking for the handover. `samba-idmap-sync
      skip-handover`, followed by `systemctl reload samba-idmap-sync`, ends the
      wait at once, for a seizure from a holder that is up but must not be
-     trusted.
+     trusted. The request lasts only while a promotion is pending: the service
+     drops it at any role check that calls for something else.
   2. *Gap.* Identifiers above the highest reference xid now known are left
      unused: 1000 after a handover, 100000 without one. The base includes the
-     local reference-range entries as well as the handover's. Followers may hold
+     local reference-range entries, the handover's, and the high-water mark of
+     `CN=CONFIG` when it holds the reference range, so a promotion never lowers
+     it. Followers may hold
      entries the previous holder allocated after this controller's last pull,
      up to one interval of them when the handover is skipped; the gap keeps the
      new holder's allocations from landing on them.
@@ -173,15 +177,21 @@ The service acts on what it reads:
   4. `CN=CONFIG` is set to the reference range, its high-water mark above the
      renumbered entries. A promotion that would go past the top of the reference
      range writes nothing and fails.
-  The version promoted at is then recorded in the state file (5.7). Until the
-  promotion has committed, the controller serves only `handover` snapshots, so
-  followers cannot pull a half-promoted database.
+  The version promoted at is recorded in the state directory right after the
+  commit, and in the state file (5.7). A promotion at a version already recorded,
+  on a database in the reference layout, writes nothing: a promotion killed after
+  its commit, before the service saw it succeed, is not repeated with a second
+  gap. Until the promotion is recorded, the controller serves only `handover`
+  snapshots, so followers cannot pull a half-promoted database.
 - **Already promoted.** A controller that reads itself as holder at the version
   recorded in its state file does nothing more: restarting Samba, and therefore
   the service, never promotes again. On the very first start, with no state file,
   a holder whose `CN=CONFIG` already holds the reference range and which has no
-  provisional entry records the current version without a gap: nothing was ever
-  synchronised before.
+  provisional entry adopts its database: nothing was ever synchronised before, so
+  no entry is merged or renumbered. If the previous holder serves a handover
+  whose identifiers reach the high-water mark, the mark is raised 1000 above
+  them, so that the new holder never gives out an identifier the previous one
+  already gave.
 - **Demotion**, on a controller that held the role and no longer does.
   `CN=CONFIG` is moved to the provisional range at once, in its own transaction,
   so the controller stops allocating reference xids within 30 seconds. Its
@@ -234,7 +244,9 @@ On each controller that is not the reference:
    `gencache.tdb` for writing, so a pass refuses to write anything unless the
    cache is writable. The recorded keys are deleted first by the next run, before
    it reads a snapshot, when a pass is interrupted after its commit, and they stay
-   recorded until every one is gone.
+   recorded until every one is gone. They are deleted 200 at a time, and the keys
+   left are recorded after each batch, so an interrupted deletion resumes where
+   it stopped.
 8. Repair SYSVOL (5.4) for the recorded changes.
 
 Entries that disappear from the reference are not deleted locally. Deletion
@@ -272,7 +284,8 @@ transports were considered:
   output. That socket belongs to the socket unit
   `samba-idmap-sync-serve.socket` (`SocketMode=0660`, group
   `samba-idmap-sync`, `Accept=yes`), which starts one
-  `samba-idmap-sync-serve@.service` instance per connection. That instance runs
+  `samba-idmap-sync-serve@.service` instance per connection, unloaded when it
+  ends, failed or not (`CollectMode=inactive-or-failed`). That instance runs
   `samba-idmap-sync serve` as root, with the connection as standard output, and
   prints the snapshot (JSON lines).
 - **sudo**, as `samba-sysvol-replication` does. Rejected: on a HardenBox image
@@ -370,14 +383,16 @@ from the file. Each child is killed if it runs longer than its time limit.
 
 The loop decides from the role it reads and from its state file,
 `/var/lib/samba-idmap-sync/state.json`, which it reads at start and rewrites,
-durably, after every role check and every command:
+durably, after every role check and every command. Due times are computed from
+the time of the last attempt and the interval in force now, so a new interval
+applies at the next role check:
 
 | Role read | State | What runs |
 |---|---|---|
-| Holder | promoted at this version | Every interval, `check`: `CN=CONFIG` holds the reference range and no provisional entry exists. A failure is reported, not repaired silently. |
+| Holder | promoted at this version | An interval after the last check or promotion, `check`: `CN=CONFIG` holds the reference range and no provisional entry exists. A failure is reported, not repaired silently. |
 | Holder | anything else | `promote`, with the previous holder for the handover (5.2), retried at every role check until it succeeds. |
 | Not holder | mode `reference`, or no mode | `demote`, then a pass at once. |
-| Not holder | mode `follower` | A pass (`pull`) when one is due: every interval after the last attempt, at once when the holder changed, and at every role check while the last pass failed within 10 minutes of a role change or of the service start. |
+| Not holder | mode `follower` | A pass (`pull`) when one is due: an interval after the last attempt, at once when the holder or the role version changed, and at every role check while the last pass failed within 10 minutes of a role change or of the service start. |
 | Cannot be read | anything | Nothing. Reported; the state is kept. |
 
 The state file records this controller's identity: the domain SID and the
@@ -400,12 +415,16 @@ and stops the loop.
 command updates the state file (mode, holder, the last success and the last
 failure of each step, with the reason) and the unit's status line through
 `sd_notify`. The unit is reported ready after the first role check, whatever it
-found. `samba-idmap-sync status` prints that state and exits non-zero when:
+found, before any command runs: a first pass of many changes can take longer
+than systemd's start timeout. A value of `smb.conf` that falls back to its
+default is written to the journal and kept in the state.
+`samba-idmap-sync status` prints that state and exits non-zero when:
 
 - the last successful role check is older than three role-check periods;
 - as a follower, no pass has succeeded for twice the interval, or, after the
   service start or a role change, for 10 minutes;
-- as holder, `check` failed or has not succeeded for twice the interval;
+- as holder, `check` failed or has not succeeded for twice the interval, since
+  the last promotion;
 - the role reads holder but the promotion has not succeeded within 10 minutes.
 
 A promotion made without its handover is reported as a warning, which does not
@@ -474,7 +493,8 @@ template of #18 renders, `testparm` accepts the result and `LoadParm` reads `30`
 - A missing `idmap.ldb` is an error; the module never creates an empty one.
 - An unreachable holder, a snapshot whose range does not match, or a `handover`
   snapshot ends the pass with no change and a non-zero exit status.
-- Every change (SID, old xid, new xid) is written to the journal.
+- Every change (SID, old xid, new xid) is written to the journal as soon as it
+  is committed, before the cache entries are deleted.
 
 ## 6. First run on an existing domain
 

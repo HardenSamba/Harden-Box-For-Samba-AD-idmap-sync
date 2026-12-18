@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 import os
 import signal
 import socket
@@ -13,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from conftest import IDENTITY, seen
-from samba_idmap_sync import children, service, service_commands, signals, state
+from samba_idmap_sync import children, sdnotify, service, service_commands, signals, state
 from samba_idmap_sync.action import PROMOTE, Action
 from samba_idmap_sync.state import State
 
@@ -54,9 +55,11 @@ def test_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(children, "run", child)
     (tmp_path / service.SKIP).touch()
     current, action, reading = service.check_role(State(started=1.0), [], True)
-    assert action == Action(PROMOTE, ("--adopt",), 2) and reading is not None
+    assert reading is not None
+    assert action == Action(PROMOTE, ("--adopt", "--version", "2"), 2)
     current = service.work(current, action, reading, [], tmp_path)
-    assert ran == [["role"], ["promote", "--adopt"]] and not (tmp_path / service.SKIP).exists()
+    assert ran == [["role"], ["promote", "--adopt", "--version", "2"]]
+    assert not (tmp_path / service.SKIP).exists()
     assert state.load(tmp_path).promoted_version == 2
     assert service.summary(current).startswith("reference, holder dc1")
 
@@ -85,3 +88,30 @@ def test_relay(tmp_path: Path, capsysbinary: pytest.CaptureFixture[bytes]) -> No
     assert service_commands.relay(args) == 0  # type: ignore[arg-type]
     assert capsysbinary.readouterr().out == b'{"format": 1}\n'
     server.close()
+
+
+# A full turn: the unit is ready after the role check, before any command runs; a
+# skip request is dropped when no promotion is pending; SIGHUP makes a pass and a
+# check due.
+def test_full_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    events: list[str] = []
+    reading = json.dumps(seen("dc2").as_dict())
+    monkeypatch.setattr(children, "run", lambda argv, limit: events.append(
+        argv[argv.index("samba_idmap_sync") + 1]) or (True, reading, ""))
+    monkeypatch.setattr(sdnotify, "notify", lambda message: events.append(message[:7]))
+    monkeypatch.setattr(signals, "wait", lambda reader, seconds: True)
+    (tmp_path / service.SKIP).touch()
+    current = service.turn(State(started=1.0), [], tmp_path, 0)
+    assert events[:3] == ["role", "READY=1", "demote"]
+    assert not (tmp_path / service.SKIP).exists()
+    assert current.pass_due and current.check_due
+
+
+# A bad smb.conf value is reported in the journal and kept in the state.
+def test_settings_problems_are_reported(monkeypatch: pytest.MonkeyPatch,
+                                        capsys: pytest.CaptureFixture[str]) -> None:
+    reading = replace(seen("dc2"), settings=replace(seen("dc2").settings, problems=("bad",)))
+    monkeypatch.setattr(children, "run",
+                        lambda argv, limit: (True, json.dumps(reading.as_dict()), ""))
+    current, _, _ = service.check_role(State(), [], False)
+    assert "smb.conf: bad" in capsys.readouterr().out and current.config_problems == ["bad"]

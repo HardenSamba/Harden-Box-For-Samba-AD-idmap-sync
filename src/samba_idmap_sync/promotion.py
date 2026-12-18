@@ -35,13 +35,15 @@ def renumbering(entries: list[Mapping], provisional: XidRange, start: int) -> li
 
 
 # The promotion: merge the handover, if any, renumber the provisional entries above
-# a gap over the highest reference xid known, and make CN=CONFIG allocate after
-# them. The gap is wider without a handover (design 5.2).
-def build(handover: Snapshot | None, local: list[Mapping], reference: XidRange,
-          provisional: XidRange) -> Plan:
+# a gap over the highest reference xid known, CN=CONFIG's own mark included, and
+# make CN=CONFIG allocate after them. The gap is wider without a handover (5.2).
+def build(handover: Snapshot | None, local: list[Mapping], current: Allocation,
+          reference: XidRange, provisional: XidRange) -> Plan:
     pulled = () if handover is None else planner.differences(handover, local, provisional)
     entries = merged(local, pulled)
-    highest = max((item.xid for item in entries if reference.contains(item.xid)),
+    marked = [current.next_xid - 1] if current.next_xid and reference.contains(
+        current.next_xid - 1) and current.bounds == reference else []
+    highest = max([item.xid for item in entries if reference.contains(item.xid)] + marked,
                   default=reference.low - 1)
     gap = GAP_WITHOUT_HANDOVER if handover is None else GAP_AFTER_HANDOVER
     start = highest + 1 + gap if highest >= reference.low else reference.low

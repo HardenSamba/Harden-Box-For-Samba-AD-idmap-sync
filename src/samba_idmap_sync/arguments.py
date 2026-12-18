@@ -46,7 +46,8 @@ def add_detailed(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
     promote = commands.add_parser("promote", help="promote this controller (run by the service)")
     promote.add_argument("--from", dest="source", help="the previous holder, for the handover")
     promote.add_argument("--adopt", action="store_true",
-                         help="leave a database already in the reference layout as it is")
+                         help="keep a database already in the reference layout as it is")
+    promote.add_argument("--version", type=int, help="the role version decided on")
 
 
 # Builds the parser.

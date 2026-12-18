@@ -12,6 +12,7 @@ HANDOVER_WINDOW = 120
 FAST_RETRY = 600
 FOLLOWER = "follower"
 REFERENCE = "reference"
+HANDOVER_FAILED = "handover from"
 
 
 # The state after a successful role check. A new role version is a role change:
@@ -26,6 +27,7 @@ def observed(state: State, obs: Observation, now: float) -> State:
         state, seen_version=obs.version, holder=obs.holder, holds=obs.holds,
         interval_minutes=obs.settings.interval_minutes,
         role_check_seconds=obs.settings.role_check_seconds,
+        config_problems=list(obs.settings.problems),
         last_holder=state.last_holder if obs.holds else obs.holder,
         handover_from=(None if origin == obs.self_host else origin) if changed
         else state.handover_from,
@@ -34,24 +36,37 @@ def observed(state: State, obs: Observation, now: float) -> State:
         marks={**state.marks, "role_ok": now})
 
 
-# On the holder: check a promoted database every interval, or promote. The handover
-# is asked for until the window after the role change closes, or until skipped.
+# True once the handover may be given up: the administrator skipped it, or it has
+# itself failed since the role change and the window after the change has closed.
+def handover_late(state: State, now: float, skip: bool) -> bool:
+    since = state.change_seen or 0.0
+    failed = state.marks.get("promote_error", -1.0) >= since and state.reasons.get(
+        "promote", "").startswith(HANDOVER_FAILED)
+    return skip or (failed and now - since >= HANDOVER_WINDOW)
+
+
+# On the holder: check a promoted database every interval, or promote at this role
+# version, with the handover until it may be given up.
 def holder_action(state: State, obs: Observation, now: float, skip: bool) -> Action | None:
     if state.mode == REFERENCE and state.promoted_version == obs.version:
-        return Action(CHECK) if now >= state.next_check else None
-    late = skip or (state.change_seen is not None
-                    and now - state.change_seen >= HANDOVER_WINDOW)
+        last = max(state.marks.get("check_ok", 0.0), state.marks.get("check_error", 0.0),
+                   state.marks.get("promote_ok", 0.0))
+        due = state.check_due or now >= last + state.interval_minutes * 60
+        return Action(CHECK) if due else None
+    late = handover_late(state, now, skip)
     source = () if state.handover_from is None or late else ("--from", state.handover_from)
     adopt = ("--adopt",) if state.mode is None and state.promoted_version is None else ()
-    return Action(PROMOTE, source + adopt, obs.version)
+    return Action(PROMOTE, source + adopt + ("--version", str(obs.version)), obs.version)
 
 
-# True when a follower's pass is due: on a role change or a new holder, every
-# interval, and at every role check while passes fail soon after a change or a start.
+# True when a follower's pass is due: on a role change or a new holder, an interval
+# after the last attempt, and at every role check while passes fail soon after a
+# change or a start.
 def pass_due(state: State, now: float) -> bool:
+    tried = max(state.marks.get("pull_ok", 0.0), state.marks.get("pull_error", 0.0))
     failing = state.marks.get("pull_error", -1.0) > state.marks.get("pull_ok", -1.0)
     recent = now - max(state.change_seen or 0.0, state.started) < FAST_RETRY
-    return state.pass_due or now >= state.next_pass or (failing and recent)
+    return state.pass_due or now >= tried + state.interval_minutes * 60 or (failing and recent)
 
 
 # Records a role check and returns the state and the command to run next, if any.
