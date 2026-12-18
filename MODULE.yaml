@@ -2,7 +2,7 @@ name: samba-sync-idmap
 summary: >
   Keeps idmap.ldb on every Samba domain controller aligned with the PDC emulator
   holder, entry by entry and without restarting Samba.
-version: 0.0.0
+version: 0.1.0
 
 language:
   primary: python

@@ -32,11 +32,27 @@ SYSVOL files whose mappings changed without resetting their permissions.
 
 ## Status
 
-**Design only. Nothing is implemented.** The mechanism it rests on was checked
-on a running domain controller: an entry rewritten in `idmap.ldb` is used by
-Samba without a restart once its cache keys are deleted, and re-applying a
-file's stored NT descriptor recomputes its POSIX ACL. The design, those results
-and what is still unchecked are in [docs/design.md](docs/design.md).
+**Early development, version 0.1.0. Not ready for production use.**
+
+What exists today, tested offline against a throwaway `idmap.ldb`:
+
+- `samba-sync-idmap export`, on the PDC emulator holder, prints its mappings in
+  the reference range as a snapshot (JSON lines). It refuses while a role
+  transfer is unfinished.
+- `samba-sync-idmap verify --snapshot FILE` prints what a pass would write and
+  writes nothing.
+- `samba-sync-idmap apply --snapshot FILE` writes the difference into
+  `idmap.ldb` in one transaction, moves the controller's allocation to the
+  provisional range, keeps a first copy of the database and deletes the cache
+  entries the changes made stale.
+
+What is **not** built yet: the SSH transport, the systemd service and its
+interval, the SYSVOL repair, the renumbering after a role transfer, and Debian
+packaging.
+
+The mechanism the pass rests on was checked on a running domain controller.
+The design, those results and what is still unchecked are in
+[docs/design.md](docs/design.md).
 
 ## How it is meant to work
 
