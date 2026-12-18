@@ -17,10 +17,10 @@ def test_follower() -> None:
                   marks={"role_ok": START + 590})
     assert health.problems(state, START + 590) == []
     assert health.problems(replace(state, marks={"role_ok": START + 610}), START + 610) == [
-        f"no pass has succeeded since {START:.0f}"]
+        f"no pass has succeeded since {health.when(START)}"]
     passed = replace(state, marks={"role_ok": START + 3700, "pull_ok": START + 10})
     assert health.problems(passed, START + 3700) == [
-        f"the last successful pass was at {START + 10:.0f}"]
+        f"the last successful pass was at {health.when(START + 10)}"]
 
 
 # The holder fails status when its check failed, and when its promotion has not
@@ -42,7 +42,7 @@ def test_role_unread() -> None:
     state = State(started=START, marks={"role_error": START + 100}, reasons={"role": "no sam"})
     assert health.problems(state, START + 80) == []
     assert health.problems(state, START + 100) == [
-        f"the role has not been read since {START:.0f}: no sam"]
+        f"the role has not been read since {health.when(START)}: no sam"]
 
 
 # Every threshold on both sides: the follower's twice the interval, the holder's
@@ -61,7 +61,7 @@ def test_thresholds() -> None:
     assert health.problems(replace(holder, marks={**holder.marks, "role_ok": START + 3600}),
                            START + 3600) == []
     assert health.problems(replace(holder, marks={**holder.marks, "role_ok": START + 3601}),
-                           START + 3601) == [f"no check has succeeded since {START:.0f}"]
+                           START + 3601) == [f"no check has succeeded since {health.when(START)}"]
     assert health.problems(State(started=START), START + 90) == []
     pending = State(started=START, holds=True, change_seen=START, marks={"role_ok": START + 600})
     assert health.problems(pending, START + 600) == []
@@ -83,4 +83,11 @@ def test_new_term_ignores_old_checks() -> None:
 def test_pass_before_the_change_does_not_count() -> None:
     state = State(started=START, holds=False, mode=decide.FOLLOWER, change_seen=START + 100,
                   marks={"pull_ok": START + 50, "role_ok": START + 701})
-    assert health.problems(state, START + 701) == [f"no pass has succeeded since {START + 100:.0f}"]
+    assert health.problems(state, START + 701) == [
+        f"no pass has succeeded since {health.when(START + 100)}"]
+
+
+# Times read as local dates; a service that never ran says so, with no empty reason.
+def test_readable_times() -> None:
+    assert health.when(0.0) == "never"
+    assert health.problems(State(), 1000.0) == ["the role has not been read since never"]

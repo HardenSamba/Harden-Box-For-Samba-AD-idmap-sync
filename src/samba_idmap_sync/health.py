@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+import time
+
 from samba_idmap_sync.decide import FAST_RETRY, REFERENCE
 from samba_idmap_sync.state import State
+
+
+# A time as an administrator reads it, in local time; 0 means the service never ran.
+def when(moment: float) -> str:
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(moment)) if moment else "never"
 
 
 # The time a step last succeeded, or None.
@@ -18,9 +25,9 @@ def follower_problem(state: State, now: float) -> str | None:
     success = last(state, "pull")
     if success is None or success < since:
         late = now - since > FAST_RETRY
-        return f"no pass has succeeded since {since:.0f}" if late else None
+        return f"no pass has succeeded since {when(since)}" if late else None
     if now - success > 2 * state.interval_minutes * 60:
-        return f"the last successful pass was at {success:.0f}"
+        return f"the last successful pass was at {when(success)}"
     return None
 
 
@@ -34,7 +41,7 @@ def holder_problem(state: State, now: float) -> str | None:
     if state.marks.get("check_error", -1.0) > checked:
         return f"the last check failed: {state.reasons.get('check', '')}"
     if now - checked > 2 * state.interval_minutes * 60:
-        return f"no check has succeeded since {checked:.0f}"
+        return f"no check has succeeded since {when(checked)}"
     return None
 
 
@@ -44,8 +51,9 @@ def problems(state: State, now: float) -> list[str]:
     found: list[str] = []
     read = last(state, "role") or state.started
     if now - read > 3 * state.role_check_seconds:
-        found.append(f"the role has not been read since {read:.0f}: "
-                     f"{state.reasons.get('role', '')}")
+        reason = state.reasons.get("role")
+        found.append(f"the role has not been read since {when(read)}"
+                     + (f": {reason}" if reason else ""))
     if state.holds is not None:
         problem = holder_problem(state, now) if state.holds else follower_problem(state, now)
         found += [problem] if problem else []
