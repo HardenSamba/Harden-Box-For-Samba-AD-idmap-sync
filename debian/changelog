@@ -1,0 +1,21 @@
+samba-idmap-sync (0.2.0) unstable; urgency=medium
+
+  * First Debian package. It installs the samba-idmap-sync command in
+    /usr/sbin, the Python package samba_idmap_sync, and three units,
+    installed disabled: samba-idmap-sync.service, the role-aware service,
+    samba-idmap-sync-serve.socket and samba-idmap-sync-serve@.service,
+    which answer the other controllers. It creates the system account
+    samba-idmap-sync (sysusers), its SSH home owned by root
+    (/var/lib/samba-idmap-sync-ssh, tmpfiles) and this controller's key
+    in /etc/hardensamba/samba-idmap-sync.
+  * The service reads the PDC emulator role every 30 seconds
+    ("idmap sync:role check"). The holder promotes its idmap.ldb once
+    per role change, with a handover from the previous holder, and
+    checks it every interval; the other controllers keep allocating in
+    the provisional range and pull the holder's mappings every interval
+    ("idmap sync:interval", 30 minutes). "samba-idmap-sync status"
+    reports whether it is doing its job.
+  * The module was renamed from samba-sync-idmap, and its smb.conf
+    parameters from "sync idmap:" to "idmap sync:".
+
+ -- HardenSamba <hardensamba@users.noreply.github.com>  Fri, 18 Dec 2026 22:30:23 +0100

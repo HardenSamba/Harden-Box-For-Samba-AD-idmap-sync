@@ -51,9 +51,14 @@ What exists today, tested offline against throwaway databases:
 - `samba-idmap-sync verify --snapshot FILE` prints what a pass would write and
   writes nothing; `apply --snapshot FILE` and `sync` run one pass by hand.
 
-What is **not** built yet: the SYSVOL repair, the commands that record host
-keys and check the SSH trust between controllers, and Debian packaging. Nothing
-of 0.2.0 has run on a domain controller yet.
+- A Debian package installs the command, the units (disabled), the account
+  other controllers reach over SSH and this controller's SSH key.
+
+What is **not** built yet: the SYSVOL repair, and the commands that record host
+keys and check the SSH trust between controllers. On env200-dc1, the role
+reading, `serve` and `check` were run read-only against a copy of `idmap.ldb`;
+the service loop, the SSH transport and a role transfer have not run on a
+domain controller yet.
 
 The mechanism the pass rests on was checked on a running domain controller.
 The design, those results and what is still unchecked are in
@@ -86,6 +91,67 @@ role check. The module never writes `smb.conf`: on a HardenBox image the
     idmap sync:interval = 30
     idmap sync:role check = 30
     idmap sync:ssh port = 22
+```
+
+## Installation
+
+On every domain controller, from the `.deb` attached to a
+[release](https://github.com/HardenSamba/samba-idmap-sync/releases):
+
+```sh
+apt install ./samba-idmap-sync_0.2.0_all.deb
+```
+
+Without a release, build the package from a checkout on Debian stable:
+
+```sh
+apt install build-essential debhelper dh-python python3
+dpkg-buildpackage -us -uc -b
+apt install ../samba-idmap-sync_*_all.deb
+```
+
+The package creates the `samba-idmap-sync` account, its SSH home
+`/var/lib/samba-idmap-sync-ssh` and this controller's key in
+`/etc/hardensamba/samba-idmap-sync`, and leaves the units disabled. Then:
+
+1. On every controller, add the public key of every other controller
+   (`/etc/hardensamba/samba-idmap-sync/id_ed25519.pub`) to
+   `/var/lib/samba-idmap-sync-ssh/.ssh/authorized_keys`, as
+   `restrict,command="/usr/sbin/samba-idmap-sync relay" ssh-ed25519 AAAA... samba-idmap-sync@dc1`.
+2. On every controller, record the ed25519 host key of every other controller
+   in `/etc/hardensamba/samba-idmap-sync/known_hosts`, under its lowercase DNS
+   host name, and only after checking its fingerprint. On the other
+   controller, `dc2.example.com` here, print it:
+
+   ```sh
+   ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+   ```
+
+   Then on this controller, with the port sshd listens on (22 by default):
+
+   ```sh
+   ssh-keyscan -t ed25519 -p 22 dc2.example.com > /tmp/dc2.key
+   ssh-keygen -lf /tmp/dc2.key
+   cat /tmp/dc2.key >> /etc/hardensamba/samba-idmap-sync/known_hosts
+   ```
+
+   Append the line only if both fingerprints are the same. With a port other
+   than 22, `ssh-keyscan` writes the name as `[dc2.example.com]:port`, which
+   is what the client looks up. The client accepts only an ed25519 host key.
+3. If sshd does not listen on port 22, set `idmap sync:ssh port` to that port
+   on every controller.
+4. Enable the units:
+   `systemctl enable --now samba-idmap-sync samba-idmap-sync-serve.socket`.
+
+`man samba-idmap-sync` has the details. A HardenBox image enables the units
+during provisioning; the key exchange is still by hand in 0.2.0.
+
+A system cloned from another one with the package installed has that system's
+key. Give it its own before exchanging keys:
+
+```sh
+rm /etc/hardensamba/samba-idmap-sync/id_ed25519 /etc/hardensamba/samba-idmap-sync/id_ed25519.pub
+dpkg-reconfigure samba-idmap-sync
 ```
 
 ## Related modules

@@ -1,0 +1,165 @@
+.TH SAMBA-IDMAP-SYNC 8 "December 2026" "samba-idmap-sync 0.2.0" "System Administration"
+.SH NAME
+samba-idmap-sync \- keep idmap.ldb aligned with the PDC emulator holder
+.SH SYNOPSIS
+.B samba-idmap-sync
+.RI [ options ]
+.I command
+.RI [ arguments ]
+.SH DESCRIPTION
+Samba maps every SID to a Unix identifier in
+.IR idmap.ldb ,
+and each domain controller fills its own copy.
+.B samba-idmap-sync
+keeps the copies aligned with the controller that holds the PDC emulator role,
+entry by entry and in one transaction, without restarting Samba.
+.PP
+.B samba-idmap-sync.service
+runs
+.B samba-idmap-sync run
+on every controller. It reads the role in the local directory every
+.B idmap sync:role check
+seconds. The holder promotes its database once per role change, taking a
+handover from the previous holder, then checks it every
+.B idmap sync:interval
+minutes. Every other controller allocates in the provisional range and pulls
+the holder's mappings every interval, over SSH.
+.PP
+.B samba-idmap-sync-serve.socket
+answers the other controllers: it starts one
+.B samba-idmap-sync serve
+as root per connection. The other controllers reach it through the
+.B samba-idmap-sync
+account, whose only command is
+.BR relay .
+.SH COMMANDS
+.TP
+.B run
+Run the service loop (samba-idmap-sync.service).
+.TP
+.B status
+Print the service's state; exit 1 when something is wrong.
+.TP
+.B role
+Print what the local directory says about the PDC emulator role.
+.TP
+.B sync
+Run one pass now, from the holder the local directory names.
+.TP
+.BI "pull \-\-from " host
+Run one pass now, from the given controller.
+.TP
+.BI "verify \-\-snapshot " file
+Print what a pass from a snapshot file would write, and write nothing.
+.TP
+.BI "apply \-\-snapshot " file
+Run one pass from a snapshot file.
+.TP
+.B check
+Succeed when this controller holds the role and its database is in the
+reference layout.
+.TP
+.B skip-handover
+Make the pending promotion go ahead without the handover; then run
+.BR "systemctl reload samba-idmap-sync" .
+.TP
+.BR serve ", " relay ", " promote ", " demote
+Run by the units and by the service.
+.SH OPTIONS
+.TP
+.BI \-\-idmap " path"
+The idmap.ldb to use. Default: the one smb.conf names.
+.TP
+.BI \-\-state\-dir " dir"
+State, first backup of idmap.ldb and pending cache keys. Default:
+.IR /var/lib/samba-idmap-sync .
+.TP
+.BI \-\-lock " file"
+Default:
+.IR /run/samba-idmap-sync.lock .
+.TP
+.BI \-\-config\-dir " dir"
+SSH key and known_hosts. Default:
+.IR /etc/hardensamba/samba-idmap-sync .
+.TP
+.BI \-\-socket " path"
+Default:
+.IR /run/samba-idmap-sync/serve.sock .
+.SH CONFIGURATION
+In the [global] section of
+.IR smb.conf :
+.TP
+.B idmap sync:interval
+Minutes between two passes or checks. Default 30.
+.TP
+.B idmap sync:role check
+Seconds between two readings of the role. Default 30.
+.TP
+.B idmap sync:ssh port
+The port of the other controllers' sshd. Default 22.
+.SH TRUST
+Every controller can become the holder, so every controller trusts every other
+one, in both directions. For each pair of controllers A and B, on B, add A's
+public key,
+.IR /etc/hardensamba/samba-idmap-sync/id_ed25519.pub ,
+to
+.I /var/lib/samba-idmap-sync-ssh/.ssh/authorized_keys
+as one line:
+.PP
+.RS
+.nf
+restrict,command="/usr/sbin/samba-idmap-sync relay" ssh-ed25519 AAAA... samba-idmap-sync@a
+.fi
+.RE
+.PP
+On A, record B's ed25519 host key in
+.I /etc/hardensamba/samba-idmap-sync/known_hosts
+under B's lowercase DNS host name, as
+.BI [ name ]: port
+when the port is not 22; the client accepts no other host key type. Print the
+fingerprint on B with
+.BR "ssh-keygen \-lf /etc/ssh/ssh_host_ed25519_key.pub" ,
+then on A:
+.PP
+.RS
+.nf
+ssh-keyscan \-t ed25519 \-p 22 b.example.com > /tmp/b.key
+ssh-keygen \-lf /tmp/b.key
+cat /tmp/b.key >> /etc/hardensamba/samba-idmap-sync/known_hosts
+.fi
+.RE
+.PP
+Append the line only if both fingerprints are the same.
+.B ssh-keyscan
+writes the name in the form the client looks up. Then enable the units on every
+controller:
+.PP
+.RS
+.nf
+systemctl enable \-\-now samba-idmap-sync samba-idmap-sync-serve.socket
+.fi
+.RE
+.SH FILES
+.TP
+.I /var/lib/samba-idmap-sync/state.json
+The service's state.
+.TP
+.I /var/lib/samba-idmap-sync/idmap.ldb.*.before-samba-idmap-sync
+The copy of idmap.ldb taken before the first write. Kept on purge.
+.TP
+.I /etc/hardensamba/samba-idmap-sync/
+This controller's key and the other controllers' host keys. On a system cloned
+from another one, remove
+.I id_ed25519
+and
+.IR id_ed25519.pub ,
+then run
+.B dpkg-reconfigure samba-idmap-sync
+to create its own key.
+.TP
+.I /var/lib/samba-idmap-sync-ssh/.ssh/authorized_keys
+The keys of the controllers allowed to pull from this one.
+.SH SEE ALSO
+.BR smb.conf (5),
+.BR sshd (8),
+.I /usr/share/doc/samba-idmap-sync/design.md.gz

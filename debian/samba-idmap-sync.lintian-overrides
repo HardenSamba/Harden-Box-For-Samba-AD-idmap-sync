@@ -1,0 +1,4 @@
+# The service belongs to the domain controller: it starts with samba-ad-dc and
+# stops with it (PartOf=), and has nothing to do on a host where Samba is not
+# running (design 5.7).
+systemd-service-file-refers-to-unusual-wantedby-target samba-ad-dc.service [usr/lib/systemd/system/samba-idmap-sync.service]

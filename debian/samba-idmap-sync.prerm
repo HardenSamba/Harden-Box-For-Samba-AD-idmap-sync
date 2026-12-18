@@ -1,0 +1,19 @@
+#!/bin/sh
+# Stops the service and the serve socket before their files go. debhelper
+# writes no stop for a removal when the units are installed with --no-start
+# and --no-stop-on-upgrade, as here, so it is done by hand.
+# deb-systemd-invoke honours policy-rc.d, which systemctl does not.
+set -e
+
+case "$1" in
+    remove)
+        if [ -d /run/systemd/system ]; then
+            deb-systemd-invoke stop samba-idmap-sync.service samba-idmap-sync-serve.socket \
+                >/dev/null 2>&1 || true
+        fi
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0

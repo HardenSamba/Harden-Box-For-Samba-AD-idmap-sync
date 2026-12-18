@@ -38,7 +38,8 @@ def test_read() -> None:
 def test_ssh_command() -> None:
     line = transport.command("dc2.example", 2222, Path("/cfg"))
     assert line == [transport.SSH, "-F", "/dev/null", "-p", "2222", "-o", "BatchMode=yes",
-                    "-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=/cfg/known_hosts",
+                    "-o", "StrictHostKeyChecking=yes", "-o", "HostKeyAlgorithms=ssh-ed25519",
+                    "-o", "UserKnownHostsFile=/cfg/known_hosts",
                     "-o", "GlobalKnownHostsFile=/dev/null", "-o", "IdentitiesOnly=yes",
                     "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15",
                     "-o", "ServerAliveCountMax=4", "-i", "/cfg/id_ed25519", "-T", "--",

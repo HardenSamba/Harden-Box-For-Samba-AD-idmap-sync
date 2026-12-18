@@ -1,0 +1,5 @@
+#!/bin/sh
+# The samba-idmap-sync command. The units run it as root; the account other
+# controllers reach over SSH runs it as its forced command, "relay". -P keeps
+# the current directory out of the Python path.
+exec /usr/bin/python3 -P -m samba_idmap_sync "$@"

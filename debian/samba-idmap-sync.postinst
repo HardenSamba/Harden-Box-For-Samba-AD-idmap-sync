@@ -1,0 +1,44 @@
+#!/bin/sh
+# Creates this controller's SSH key and known_hosts. On a first installation
+# the units are left disabled (contract 4.2). After an upgrade, systemd reloads
+# the unit files and the units preinst stopped are started again.
+#
+# The account and its home are created by debhelper's sysusers and tmpfiles
+# snippets below. Nothing here may fail the installation: a controller with
+# no domain yet is a normal state.
+set -e
+
+DIR=/etc/hardensamba/samba-idmap-sync
+FLAG=/run/samba-idmap-sync.upgrade
+
+#DEBHELPER#
+
+case "$1" in
+    configure)
+        install -d -m 0755 /etc/hardensamba
+        install -d -m 0700 "$DIR"
+        if [ ! -e "$DIR/id_ed25519" ]; then
+            ssh-keygen -q -t ed25519 -N "" -C "samba-idmap-sync@$(hostname -f 2>/dev/null || hostname)" \
+                -f "$DIR/id_ed25519"
+        fi
+        [ -e "$DIR/known_hosts" ] || install -m 0644 /dev/null "$DIR/known_hosts"
+        if [ -z "${2:-}" ]; then
+            echo "samba-idmap-sync: the units are installed and left disabled." >&2
+            echo "samba-idmap-sync: exchange keys between controllers (man samba-idmap-sync, TRUST), then:" >&2
+            echo "samba-idmap-sync:     systemctl enable --now samba-idmap-sync samba-idmap-sync-serve.socket" >&2
+        fi
+        ;;
+esac
+
+if [ "$1" = configure ] || [ "$1" = abort-upgrade ]; then
+    if [ -d /run/systemd/system ]; then
+        systemctl --system daemon-reload >/dev/null 2>&1 || true
+        if [ -s "$FLAG" ]; then
+            # shellcheck disable=SC2046
+            deb-systemd-invoke start $(cat "$FLAG") >/dev/null 2>&1 || true
+        fi
+    fi
+    rm -f "$FLAG"
+fi
+
+exit 0

@@ -307,22 +307,42 @@ controller's state, and says which in the snapshot header:
 
 A pass accepts only a `reference` snapshot. A promotion accepts either.
 
-**The account** is a system account with shell `/bin/sh`, since sshd runs a
+**The account** is a system account, created by the package through
+`sysusers.d`, with shell `/bin/sh`, since sshd runs a
 forced command through the login shell, and a home of its own,
 `/var/lib/samba-idmap-sync-ssh`. The home, its `.ssh` and `authorized_keys` are
 owned by root, modes 0755, 0755 and 0644, which `StrictModes` accepts: the
-account cannot rewrite its own forced-command line. The state directory stays
-root's, mode 0700.
+account cannot rewrite its own forced-command line. The package declares them in
+`tmpfiles.d`, so they are created at installation and their owner and modes are
+restored at every boot. The state directory stays root's, mode 0700.
+
+**The package** (`samba-idmap-sync`, Debian stable) installs the command in
+`/usr/sbin`, the Python package, the three units, installed disabled, and a man
+page. At installation it creates this controller's key,
+`/etc/hardensamba/samba-idmap-sync/id_ed25519`, and an empty `known_hosts`; a
+reinstallation or an upgrade keeps both. An upgrade stops the service and the
+socket before it replaces the code, since the service starts its children from
+that code, then reloads systemd and starts again those that were running.
+Removal stops both. A system cloned with the package installed shares the
+original's key: removing the key and running `dpkg-reconfigure
+samba-idmap-sync` creates its own. A purge removes the key,
+`known_hosts` and the SSH home, which hold only trust between controllers, and
+keeps the state directory, which holds the copy of `idmap.ldb` taken before the
+first write, and the account, as Debian keeps system accounts.
 
 **The client** runs `/usr/bin/ssh -F /dev/null` with `BatchMode=yes`,
-`StrictHostKeyChecking=yes`, `UserKnownHostsFile` set to
+`StrictHostKeyChecking=yes`, `HostKeyAlgorithms=ssh-ed25519`, `UserKnownHostsFile` set to
 `/etc/hardensamba/samba-idmap-sync/known_hosts`, `GlobalKnownHostsFile=/dev/null`,
 `IdentitiesOnly=yes`, `ConnectTimeout=15`, `ServerAliveInterval=15`,
 `ServerAliveCountMax=4`, the key `/etc/hardensamba/samba-idmap-sync/id_ed25519`
 and the port `idmap sync:ssh port` (5.8). `-F /dev/null` keeps root's own ssh
 configuration out of it. The other controller's address is the lowercase
-`dNSHostName` of its server object, read from the directory, and its host key
-must be recorded under that name (as `[name]:port` when the port is not 22).
+`dNSHostName` of its server object, read from the directory, and its ed25519
+host key must be recorded under that name (as `[name]:port` when the port is
+not 22). Only that key type is accepted, so a key of another type recorded
+without checking cannot authenticate a peer. `ssh-keyscan -t ed25519 -p port`
+writes the line in that form; its fingerprint is compared with the one the
+other controller prints before it is recorded.
 
 **Distribution.** Every controller can become the holder, and any controller can
 be a previous holder, so every controller's public key goes into every other
@@ -526,7 +546,10 @@ reference. The first pass is therefore the big one:
    and should they be settable in `smb.conf`?
 4. **Licence.** The module imports Samba's Python bindings, which are
    GPL-3.0-or-later. The licence of the module has to be chosen with that in
-   mind.
+   mind; until then the package's `debian/copyright` reserves all rights.
+5. **Unit hardening.** The units set no systemd sandboxing. The service writes
+   `idmap.ldb`, Samba's cache and its state, and runs `ssh` and `net`; a
+   sandbox listing exactly those paths should be tried on a lab controller.
 
 ## 8. Lab results (env200, 2026-12-14)
 
