@@ -16,6 +16,7 @@ from samba_sync_idmap.change import EVICT, MODIFY, Change
 from samba_sync_idmap.errors import SyncError
 
 SRC = str(Path(__file__).resolve().parents[1] / "src")
+GENCACHE = Path("/nonexistent/gencache.tdb")
 HOLD = ("import sys, time\nfrom pathlib import Path\nfrom samba_sync_idmap import lock\n"
         "with lock.exclusive(Path(sys.argv[1])):\n    print('held', flush=True)\n"
         "    time.sleep(60)\n")
@@ -30,11 +31,21 @@ def test_cache_keys() -> None:
         "IDMAP/UID2SID/4000001", "IDMAP/GID2SID/4000001", f"IDMAP/SID2XID/{sid(1200)}"]
 
 
-# Each key is deleted with net cache del, whatever net answers.
+# Each key is deleted with net cache del. When net fails, the key counts as
+# deleted only if net cache get no longer finds it.
 def test_invalidate_runs_net_per_key() -> None:
     seen: list[list[str]] = []
-    assert netcache.invalidate(["A", "B"], lambda command: seen.append(command) or 1) == 2
-    assert seen == [[netcache.NET, "cache", "del", "A"], [netcache.NET, "cache", "del", "B"]]
+    answers = {("del", "A"): 0, ("del", "B"): 255, ("get", "B"): 255,
+               ("del", "C"): 255, ("get", "C"): 0}
+
+    # Answers as net would: B was not cached, C could not be deleted.
+    def net(command: list[str]) -> int:
+        seen.append(command)
+        return answers[(command[2], command[3])]
+
+    assert netcache.invalidate(["A", "B", "C"], net) == ["C"]
+    assert [command[2:] for command in seen] == [
+        ["del", "A"], ["del", "B"], ["get", "B"], ["del", "C"], ["get", "C"]]
 
 
 # The first copy is made once and never overwritten.
@@ -58,9 +69,41 @@ def test_failed_backup_is_not_kept(tmp_path: Path) -> None:
 def test_pending_keys(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[list[str]] = []
     monkeypatch.setattr(netcache, "run", lambda command: seen.append(command) or 0)
+    monkeypatch.setattr(netcache, "available", lambda gencache: True)
     pending.record(tmp_path, ["IDMAP/SID2XID/S-1-5-7", "IDMAP/UID2SID/1"])
-    assert pending.flush(tmp_path) == 2 and pending.flush(tmp_path) == 0
+    assert pending.flush(tmp_path, GENCACHE) == 2 and pending.flush(tmp_path, GENCACHE) == 0
     assert [command[-1] for command in seen] == ["IDMAP/SID2XID/S-1-5-7", "IDMAP/UID2SID/1"]
+
+
+# A key net could not delete stays recorded, and the flush fails loudly.
+def test_pending_keys_kept_on_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(netcache, "run", lambda command: 0 if command[3] == "A" else 255
+                        if command[2] == "del" else 0)
+    monkeypatch.setattr(netcache, "available", lambda gencache: True)
+    pending.record(tmp_path, ["A", "B"])
+    with pytest.raises(SyncError, match="could not be deleted, the first B"):
+        pending.flush(tmp_path, GENCACHE)
+    assert (tmp_path / pending.NAME).read_text() == "B\n"
+
+
+# When net cannot write the cache, nothing is tried and every key stays recorded:
+# net would report each one as already gone.
+def test_pending_keys_kept_without_cache_access(tmp_path: Path,
+                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(netcache, "run", lambda command: pytest.fail("net was run"))
+    monkeypatch.setattr(netcache, "available", lambda gencache: False)
+    pending.record(tmp_path, ["A"])
+    with pytest.raises(SyncError, match="cache keys stay pending"):
+        pending.flush(tmp_path, GENCACHE)
+    assert (tmp_path / pending.NAME).read_text() == "A\n"
+
+
+# net counts as usable only when it can be run and the cache, if any, is writable.
+def test_available(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(netcache, "NET", sys.executable)
+    assert netcache.available(tmp_path / "absent.tdb")
+    monkeypatch.setattr(netcache, "NET", str(tmp_path / "net"))
+    assert not netcache.available(tmp_path / "absent.tdb")
 
 
 # A file published durably replaces the final name whole.

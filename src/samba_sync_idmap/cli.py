@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import argparse
 import sys
-import traceback
 from pathlib import Path
 from typing import Any
 
-from samba_sync_idmap import idmapdb, lock, passes, role, snapshot
+from samba_sync_idmap import errors, idmapdb, lock, passes, pending, role, snapshot
 from samba_sync_idmap.arguments import build_parser
 from samba_sync_idmap.errors import SyncError
+
+ON_REFERENCE = "this controller holds the PDC emulator role; it is the reference"
 
 
 # The snapshot named on the command line, - meaning standard input.
@@ -28,38 +29,44 @@ def export(lp: Any, args: argparse.Namespace) -> int:
     return 0
 
 
-# Prints what a pass would write and, with apply, writes it under the lock. Both
-# refuse on the PDC emulator holder, whose entries are the reference. Exits 1 when
-# verify finds a divergence.
-def compare(lp: Any, args: argparse.Namespace) -> int:
+# Prints what a pass would write, and writes nothing. Exits 1 on a divergence.
+def verify(lp: Any, args: argparse.Namespace) -> int:
     if role.holds_pdc(lp):
-        raise SyncError("this controller holds the PDC emulator role; it is the reference")
+        raise SyncError(ON_REFERENCE)
     wanted = read_snapshot(args.snapshot)
-    db, path = idmapdb.open_db(args.idmap, lp)
-    if args.command == "verify":
-        plan = passes.plan_against(db, wanted)
-    else:
-        with lock.exclusive(args.lock):
-            plan = passes.apply(db, path, wanted, args.state_dir)
+    db, _ = idmapdb.open_db(args.idmap, lp)
+    plan = passes.plan_against(db, wanted)
     print("\n".join(plan.describe()) or "in agreement with the reference")
-    return 1 if args.command == "verify" and not plan.is_empty() else 0
+    return 0 if plan.is_empty() else 1
+
+
+# Writes the difference under the lock. The cache keys an interrupted pass left are
+# deleted first, whatever happens next: they do not depend on the snapshot.
+def apply(lp: Any, args: argparse.Namespace) -> int:
+    gencache = Path(lp.cache_path("gencache.tdb"))
+    with lock.exclusive(args.lock):
+        pending.flush(args.state_dir, gencache)
+        if role.holds_pdc(lp):
+            raise SyncError(ON_REFERENCE)
+        wanted = read_snapshot(args.snapshot)
+        db, path = idmapdb.open_db(args.idmap, lp)
+        plan = passes.apply(db, path, wanted, args.state_dir, gencache)
+    print("\n".join(plan.describe()) or "in agreement with the reference")
+    return 0
 
 
 # Parses arguments, loads smb.conf and dispatches to a subcommand. Every failure
 # exits 2, so that 1 keeps meaning a divergence found by verify.
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    from ldb import LdbError
-    from samba.param import LoadParm
-
     try:
+        from samba.param import LoadParm
+
         lp = LoadParm()
         lp.load_default()
-        return export(lp, args) if args.command == "export" else compare(lp, args)
-    except (SyncError, OSError, ValueError, RuntimeError, LdbError) as exc:
-        print(f"samba-sync-idmap: {exc}", file=sys.stderr)
-    except Exception:
-        traceback.print_exc()
+        return {"export": export, "verify": verify, "apply": apply}[args.command](lp, args)
+    except Exception as failure:
+        errors.report(failure)
     return 2
 
 

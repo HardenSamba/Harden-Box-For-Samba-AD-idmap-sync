@@ -15,6 +15,8 @@ from samba_sync_idmap.allocation import Allocation
 from samba_sync_idmap.errors import SyncError
 from samba_sync_idmap.xidrange import PROVISIONAL, REFERENCE
 
+GENCACHE = Path("/nonexistent/gencache.tdb")
+
 pytest.importorskip("samba")
 
 INIT = ("dn: CN=CONFIG\ncn: CONFIG\nlowerBound: 3000000\nupperBound: 4000000\n"
@@ -41,7 +43,7 @@ def database(path: Path, entries: dict[int, int]) -> Any:
 def cache(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
     monkeypatch.setattr(netcache, "run", lambda command: seen.append(command[-1]) or 0)
-    monkeypatch.setattr(netcache, "available", lambda: True)
+    monkeypatch.setattr(netcache, "available", lambda gencache: True)
     return seen
 
 
@@ -91,7 +93,7 @@ def test_reads(tmp_path: Path) -> None:
 def test_pass_converges(tmp_path: Path, cache: list[str]) -> None:
     db = database(tmp_path / "idmap.ldb", {1100: 3000002, 1101: 3000001, 1200: 3000003})
     wanted = reference(both(1100, 3000001), both(1101, 3000002), both(1300, 3000003))
-    passes.apply(db, tmp_path / "idmap.ldb", wanted, tmp_path / "state")
+    passes.apply(db, tmp_path / "idmap.ldb", wanted, tmp_path / "state", GENCACHE)
     assert sorted(idmapdb.mappings(db), key=lambda item: item.xid) == list(wanted.mappings)
     assert idmapdb.allocation(db) == Allocation(PROVISIONAL, PROVISIONAL.low)
     assert passes.plan_against(db, wanted).is_empty()
@@ -106,7 +108,8 @@ def test_added_sid_is_binary(tmp_path: Path, cache: list[str]) -> None:
     from samba.ndr import ndr_pack
 
     db = database(tmp_path / "idmap.ldb", {})
-    passes.apply(db, tmp_path / "idmap.ldb", reference(both(1100, 3000001)), tmp_path / "s")
+    passes.apply(db, tmp_path / "idmap.ldb", reference(both(1100, 3000001)), tmp_path / "s",
+                 GENCACHE)
     entry = db.search(base=f"CN={sid(1100)}", scope=0, attrs=["objectSid"])[0]
     assert bytes(entry["objectSid"][0]) == ndr_pack(security.dom_sid(sid(1100)))
 

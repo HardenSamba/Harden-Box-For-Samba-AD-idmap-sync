@@ -167,8 +167,12 @@ On each controller that is not the reference:
    caches the fallback SID `S-1-22-1-<xid>` or `S-1-22-2-<xid>` for the full
    cache lifetime, seven days by default (observed in the lab, section 8). `net`
    answers the same failure for a key that is not cached and for one it could not
-   delete, so the recorded keys are deleted again at the start of the next pass
-   when the pass is interrupted after its commit.
+   delete, so a key it fails on is looked up again with `net cache get`, and kept
+   when still there. It also fails the same way when it cannot open
+   `gencache.tdb` for writing, so a pass refuses to write anything unless the
+   cache is writable. The recorded keys are deleted first by the next run, before
+   it reads a snapshot, when a pass is interrupted after its commit, and they stay
+   recorded until every one is gone.
 8. Repair SYSVOL (5.4) for the recorded changes.
 
 Entries that disappear from the reference are not deleted locally. Deletion

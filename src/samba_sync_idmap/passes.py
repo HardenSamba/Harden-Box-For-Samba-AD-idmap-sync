@@ -40,22 +40,23 @@ def plan_against(db: Any, snapshot: Snapshot) -> Plan:
 
 # The body of a pass, run inside its transaction: the state is read there, so no
 # allocation by Samba can slip in between the comparison and the writes.
-def write_pass(db: Any, path: Path, snapshot: Snapshot, state_dir: Path) -> Plan:
+def write_pass(db: Any, path: Path, snapshot: Snapshot, state_dir: Path,
+               gencache: Path) -> Plan:
     plan = plan_against(db, snapshot)
     if plan.is_empty():
         return plan
-    if not netcache.available():
-        raise SyncError(f"{netcache.NET} cannot be run, so stale cache entries would stay")
+    if not netcache.available(gencache):
+        raise SyncError(f"{netcache.NET} cannot run or cannot write {gencache}, so stale "
+                        "cache entries would stay")
     backup.first_copy(path, state_dir)
     writer.write_plan(db, plan)
     pending.record(state_dir, cachekeys.keys(plan.changes))
     return plan
 
 
-# One pass: deletes the cache keys an interrupted pass left, writes the difference
-# in one transaction, then deletes the cache entries it made stale.
-def apply(db: Any, path: Path, snapshot: Snapshot, state_dir: Path) -> Plan:
-    pending.flush(state_dir)
-    plan = transaction.run(db, lambda: write_pass(db, path, snapshot, state_dir))
-    pending.flush(state_dir)
+# One pass: writes the difference in one transaction, then deletes the cache
+# entries it made stale. The caller first deletes those an interrupted pass left.
+def apply(db: Any, path: Path, snapshot: Snapshot, state_dir: Path, gencache: Path) -> Plan:
+    plan = transaction.run(db, lambda: write_pass(db, path, snapshot, state_dir, gencache))
+    pending.flush(state_dir, gencache)
     return plan
