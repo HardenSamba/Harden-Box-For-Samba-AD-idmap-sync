@@ -71,3 +71,18 @@ def test_key_and_trust() -> None:
 def test_wrapper() -> None:
     assert 'exec /usr/bin/python3 -P -m samba_idmap_sync "$@"' in text(
         "debian/samba-idmap-sync.wrapper")
+
+
+# An upgrade stops the units before the code is replaced and starts again those
+# that ran: preinst records them where postinst reads them, and postinst reloads
+# systemd first, so a changed unit file takes effect.
+def test_upgrade() -> None:
+    preinst, postinst = text("debian/samba-idmap-sync.preinst"), text(
+        "debian/samba-idmap-sync.postinst")
+    flag = "FLAG=/run/samba-idmap-sync.upgrade\n"
+    assert flag in preinst and flag in postinst
+    for unit in ("samba-idmap-sync.service", "samba-idmap-sync-serve.socket"):
+        assert preinst.count(unit) == 2
+    reload_at = postinst.index("daemon-reload")
+    assert reload_at < postinst.index('deb-systemd-invoke start $(cat "$FLAG")')
+    assert "ssh-keyscan -t ed25519" in text("README.md")

@@ -24,7 +24,8 @@ jobs:
           python3 -m pytest tests -q
 
   # The package built, checked by lintian, installed with apt as a controller
-  # would install it, reinstalled and purged.
+  # would install it, reinstalled and purged. The container runs no systemd, so
+  # the steps that stop and start units on upgrade and removal are not run here.
   package:
     runs-on: ubuntu-latest
     container: debian:stable
@@ -44,4 +45,4 @@ jobs:
       - name: Check the installation
         run: sh tests/package/check_install.sh
       - name: Reinstall and purge
-        run: sh tests/package/check_upgrade_and_purge.sh "$(ls ../samba-idmap-sync_*_all.deb)"
+        run: sh tests/package/check_reinstall_and_purge.sh "$(ls ../samba-idmap-sync_*_all.deb)"

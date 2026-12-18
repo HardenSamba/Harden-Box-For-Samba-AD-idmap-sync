@@ -27,7 +27,8 @@ override_dh_auto_install:
 
 # Installed, never enabled and never started (contract 4.2): the HardenBox
 # provisioning or the administrator enables them once the controller trusts
-# the others. --no-stop-on-upgrade keeps a running service running across an
-# upgrade; postinst then restarts it onto the new code.
+# the others. Upgrades are handled by hand: preinst stops the running units
+# before the unpack, postinst reloads systemd and starts them again, and prerm
+# stops them on removal. --no-stop-on-upgrade keeps debhelper's own stop out.
 override_dh_installsystemd:
 	dh_installsystemd --no-enable --no-start --no-stop-on-upgrade

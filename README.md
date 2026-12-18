@@ -118,16 +118,41 @@ The package creates the `samba-idmap-sync` account, its SSH home
    (`/etc/hardensamba/samba-idmap-sync/id_ed25519.pub`) to
    `/var/lib/samba-idmap-sync-ssh/.ssh/authorized_keys`, as
    `restrict,command="/usr/sbin/samba-idmap-sync relay" ssh-ed25519 AAAA... samba-idmap-sync@dc1`.
-2. On every controller, record the host key of every other controller in
-   `/etc/hardensamba/samba-idmap-sync/known_hosts`, under its lowercase DNS
-   host name, after comparing its fingerprint with the one the controller
-   itself prints (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`).
-3. If sshd does not listen on port 22, set `idmap sync:ssh port`.
+2. On every controller, record the ed25519 host key of every other controller
+   in `/etc/hardensamba/samba-idmap-sync/known_hosts`, under its lowercase DNS
+   host name, and only after checking its fingerprint. On the other
+   controller, `dc2.example.com` here, print it:
+
+   ```sh
+   ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+   ```
+
+   Then on this controller, with the port sshd listens on (22 by default):
+
+   ```sh
+   ssh-keyscan -t ed25519 -p 22 dc2.example.com > /tmp/dc2.key
+   ssh-keygen -lf /tmp/dc2.key
+   cat /tmp/dc2.key >> /etc/hardensamba/samba-idmap-sync/known_hosts
+   ```
+
+   Append the line only if both fingerprints are the same. With a port other
+   than 22, `ssh-keyscan` writes the name as `[dc2.example.com]:port`, which
+   is what the client looks up. The client accepts only an ed25519 host key.
+3. If sshd does not listen on port 22, set `idmap sync:ssh port` to that port
+   on every controller.
 4. Enable the units:
    `systemctl enable --now samba-idmap-sync samba-idmap-sync-serve.socket`.
 
 `man samba-idmap-sync` has the details. A HardenBox image enables the units
 during provisioning; the key exchange is still by hand in 0.2.0.
+
+A system cloned from another one with the package installed has that system's
+key. Give it its own before exchanging keys:
+
+```sh
+rm /etc/hardensamba/samba-idmap-sync/id_ed25519 /etc/hardensamba/samba-idmap-sync/id_ed25519.pub
+dpkg-reconfigure samba-idmap-sync
+```
 
 ## Related modules
 

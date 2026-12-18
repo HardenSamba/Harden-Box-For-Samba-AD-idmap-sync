@@ -15,11 +15,11 @@ FETCH_TIMEOUT = 300
 
 
 # The ssh command line: root's own ssh configuration is left out, the peer is
-# authenticated against the module's own known_hosts, nothing prompts, and a dead
-# peer is given up on.
+# authenticated by its ed25519 host key against the module's own known_hosts,
+# nothing prompts, and a dead peer is given up on.
 def command(host: str, port: int, config_dir: Path = CONFIG_DIR) -> list[str]:
     return [SSH, "-F", "/dev/null", "-p", str(port), "-o", "BatchMode=yes",
-            "-o", "StrictHostKeyChecking=yes",
+            "-o", "StrictHostKeyChecking=yes", "-o", "HostKeyAlgorithms=ssh-ed25519",
             "-o", f"UserKnownHostsFile={config_dir / 'known_hosts'}",
             "-o", "GlobalKnownHostsFile=/dev/null", "-o", "IdentitiesOnly=yes",
             "-o", f"ConnectTimeout={CONNECT_TIMEOUT}", "-o", "ServerAliveInterval=15",

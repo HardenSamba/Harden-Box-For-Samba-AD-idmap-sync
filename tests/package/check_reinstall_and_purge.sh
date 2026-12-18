@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checks that a reinstallation keeps this controller's key and the trusted
-# keys, and that a purge removes the key and the SSH home but keeps the state
+# keys (an upgrade to another version, and the units, are not tested here), and that a purge removes the key and the SSH home but keeps the state
 # directory, which holds the copy of idmap.ldb taken before the first write.
 # Run as root with the package installed; $1 is the .deb.
 set -eu

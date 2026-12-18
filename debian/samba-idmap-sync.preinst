@@ -1,0 +1,27 @@
+#!/bin/sh
+# Before an upgrade is unpacked, stops the service and the serve socket, and
+# records which of them were running so that postinst starts them again. A
+# running service would otherwise start its children, and the socket its serve
+# instances, from a Python package dpkg is replacing.
+set -e
+
+FLAG=/run/samba-idmap-sync.upgrade
+
+case "$1" in
+    upgrade)
+        if [ -d /run/systemd/system ]; then
+            rm -f "$FLAG"
+            for unit in samba-idmap-sync-serve.socket samba-idmap-sync.service; do
+                if systemctl is-active --quiet "$unit"; then
+                    echo "$unit" >> "$FLAG"
+                fi
+            done
+            deb-systemd-invoke stop samba-idmap-sync.service samba-idmap-sync-serve.socket \
+                >/dev/null 2>&1 || true
+        fi
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0

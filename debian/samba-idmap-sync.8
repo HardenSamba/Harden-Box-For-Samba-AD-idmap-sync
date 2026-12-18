@@ -112,15 +112,27 @@ restrict,command="/usr/sbin/samba-idmap-sync relay" ssh-ed25519 AAAA... samba-id
 .fi
 .RE
 .PP
-On A, record B's host key in
+On A, record B's ed25519 host key in
 .I /etc/hardensamba/samba-idmap-sync/known_hosts
 under B's lowercase DNS host name, as
 .BI [ name ]: port
-when the port is not 22. Compare the fingerprint
+when the port is not 22; the client accepts no other host key type. Print the
+fingerprint on B with
+.BR "ssh-keygen \-lf /etc/ssh/ssh_host_ed25519_key.pub" ,
+then on A:
+.PP
+.RS
+.nf
+ssh-keyscan \-t ed25519 \-p 22 b.example.com > /tmp/b.key
+ssh-keygen \-lf /tmp/b.key
+cat /tmp/b.key >> /etc/hardensamba/samba-idmap-sync/known_hosts
+.fi
+.RE
+.PP
+Append the line only if both fingerprints are the same.
 .B ssh-keyscan
-reports with the one
-.B ssh-keygen \-lf /etc/ssh/ssh_host_ed25519_key.pub
-prints on B before recording it. Then enable the units on every controller:
+writes the name in the form the client looks up. Then enable the units on every
+controller:
 .PP
 .RS
 .nf
@@ -136,11 +148,18 @@ The service's state.
 The copy of idmap.ldb taken before the first write. Kept on purge.
 .TP
 .I /etc/hardensamba/samba-idmap-sync/
-This controller's key and the other controllers' host keys.
+This controller's key and the other controllers' host keys. On a system cloned
+from another one, remove
+.I id_ed25519
+and
+.IR id_ed25519.pub ,
+then run
+.B dpkg-reconfigure samba-idmap-sync
+to create its own key.
 .TP
 .I /var/lib/samba-idmap-sync-ssh/.ssh/authorized_keys
 The keys of the controllers allowed to pull from this one.
 .SH SEE ALSO
 .BR smb.conf (5),
 .BR sshd (8),
-.I /usr/share/doc/samba-idmap-sync/design.md
+.I /usr/share/doc/samba-idmap-sync/design.md.gz
