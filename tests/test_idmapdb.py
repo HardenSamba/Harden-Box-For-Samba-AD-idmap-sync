@@ -9,13 +9,11 @@ from typing import Any
 
 import pytest
 
-from conftest import both, reference, sid
-from samba_sync_idmap import idmapdb, netcache, passes, transaction, writer
-from samba_sync_idmap.allocation import Allocation
-from samba_sync_idmap.errors import SyncError
-from samba_sync_idmap.xidrange import PROVISIONAL, REFERENCE
-
-GENCACHE = Path("/nonexistent/gencache.tdb")
+from conftest import IDENTITY, both, reference, sid, target
+from samba_idmap_sync import idmapdb, netcache, passes, transaction, writer
+from samba_idmap_sync.allocation import Allocation
+from samba_idmap_sync.errors import SyncError
+from samba_idmap_sync.xidrange import PROVISIONAL, REFERENCE
 
 pytest.importorskip("samba")
 
@@ -93,12 +91,12 @@ def test_reads(tmp_path: Path) -> None:
 def test_pass_converges(tmp_path: Path, cache: list[str]) -> None:
     db = database(tmp_path / "idmap.ldb", {1100: 3000002, 1101: 3000001, 1200: 3000003})
     wanted = reference(both(1100, 3000001), both(1101, 3000002), both(1300, 3000003))
-    passes.apply(db, tmp_path / "idmap.ldb", wanted, tmp_path / "state", GENCACHE)
+    passes.apply(db, target(tmp_path), wanted)
     assert sorted(idmapdb.mappings(db), key=lambda item: item.xid) == list(wanted.mappings)
     assert idmapdb.allocation(db) == Allocation(PROVISIONAL, PROVISIONAL.low)
     assert passes.plan_against(db, wanted).is_empty()
     assert sorted(path.name for path in (tmp_path / "state").iterdir()) == [
-        "idmap.ldb.before-samba-sync-idmap"]
+        f"idmap.ldb.{IDENTITY.rsplit('/', 1)[1]}.before-samba-idmap-sync"]
     assert f"IDMAP/SID2XID/{sid(1200)}" in cache and "IDMAP/GID2SID/3000003" in cache
 
 
@@ -108,8 +106,7 @@ def test_added_sid_is_binary(tmp_path: Path, cache: list[str]) -> None:
     from samba.ndr import ndr_pack
 
     db = database(tmp_path / "idmap.ldb", {})
-    passes.apply(db, tmp_path / "idmap.ldb", reference(both(1100, 3000001)), tmp_path / "s",
-                 GENCACHE)
+    passes.apply(db, target(tmp_path), reference(both(1100, 3000001)))
     entry = db.search(base=f"CN={sid(1100)}", scope=0, attrs=["objectSid"])[0]
     assert bytes(entry["objectSid"][0]) == ndr_pack(security.dom_sid(sid(1100)))
 
@@ -134,29 +131,11 @@ def test_failure_rolls_back(tmp_path: Path) -> None:
 def test_backup_keeps_the_transaction_locked(tmp_path: Path, cache: list[str]) -> None:
     db = database(tmp_path / "idmap.ldb", {1100: 3000002})
     db.transaction_start()
-    from samba_sync_idmap import backup
+    from samba_idmap_sync import backup
 
-    backup.first_copy(tmp_path / "idmap.ldb", tmp_path / "state")
+    backup.first_copy(tmp_path / "idmap.ldb", tmp_path / "state", IDENTITY)
     writer_process = subprocess.Popen([sys.executable, "-c", WAIT, str(tmp_path / "idmap.ldb")])
     with pytest.raises(subprocess.TimeoutExpired):
         writer_process.wait(timeout=2)
     db.transaction_commit()
     assert writer_process.wait(timeout=30) == 0
-
-
-# The reference exports its reference-range entries, in identifier order.
-def test_export(tmp_path: Path) -> None:
-    db = database(tmp_path / "idmap.ldb", {1101: 3000002, 1100: 3000001})
-    db.setup_name_mapping("S-1-5-7", 1, 65534)
-    assert passes.export(db) == reference(both(1100, 3000001), both(1101, 3000002))
-
-
-# A reference still holding provisional entries, or allocating outside the reference
-# range, has not finished a role transfer and refuses to export.
-def test_export_refuses_unfinished_transfer(tmp_path: Path) -> None:
-    db = database(tmp_path / "idmap.ldb", {1100: 4000001})
-    with pytest.raises(SyncError, match="provisional entries remain"):
-        passes.export(db)
-    writer.write_allocation(db, Allocation(PROVISIONAL, 4000002))
-    with pytest.raises(SyncError, match="not from the reference range"):
-        passes.export(db)

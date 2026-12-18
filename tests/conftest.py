@@ -1,12 +1,19 @@
-"""Shared helpers: mappings and snapshots built in one line."""
+"""Shared helpers: mappings, snapshots, role readings and targets built in one line."""
 
 from __future__ import annotations
 
-from samba_sync_idmap.mapping import Mapping
-from samba_sync_idmap.snapshot import Snapshot
-from samba_sync_idmap.xidrange import REFERENCE
+from pathlib import Path
+
+from samba_idmap_sync.mapping import Mapping
+from samba_idmap_sync.observation import Observation
+from samba_idmap_sync.settings import Settings
+from samba_idmap_sync.snapshot import HANDOVER, Snapshot
+from samba_idmap_sync.target import Target
+from samba_idmap_sync.xidrange import REFERENCE
 
 DOMAIN = "S-1-5-21-1-2-3"
+IDENTITY = f"{DOMAIN}/0f0f0f0f-0000-4000-8000-000000000001"
+GENCACHE = Path("/nonexistent/gencache.tdb")
 
 
 # A domain SID with the given RID.
@@ -22,3 +29,20 @@ def both(rid: int, xid: int) -> Mapping:
 # A snapshot of the reference range holding the given mappings.
 def reference(*mappings: Mapping) -> Snapshot:
     return Snapshot(REFERENCE, tuple(mappings))
+
+
+# A handover snapshot holding the given mappings.
+def handover(*mappings: Mapping) -> Snapshot:
+    return Snapshot(REFERENCE, tuple(mappings), HANDOVER)
+
+
+# A role reading: this controller is dc1, the holder is given, and the last change
+# of the role came from the given originator.
+def seen(holder: str, version: int = 1, originator: str | None = None) -> Observation:
+    return Observation(holder == "dc1", holder, version, originator, "dc1", IDENTITY,
+                       Settings())
+
+
+# The files a write involves, all under a temporary directory.
+def target(directory: Path) -> Target:
+    return Target(directory / "idmap.ldb", directory / "state", GENCACHE, IDENTITY)

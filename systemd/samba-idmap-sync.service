@@ -1,0 +1,19 @@
+[Unit]
+Description=Keep idmap.ldb aligned with the PDC emulator holder
+Documentation=https://github.com/HardenSamba/samba-idmap-sync
+After=samba-ad-dc.service network-online.target
+Wants=network-online.target
+PartOf=samba-ad-dc.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/usr/sbin/samba-idmap-sync run
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=60
+StateDirectory=samba-idmap-sync
+StateDirectoryMode=0700
+
+[Install]
+WantedBy=samba-ad-dc.service

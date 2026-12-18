@@ -3,14 +3,14 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "samba-sync-idmap"
-version = "0.1.0"
+name = "samba-idmap-sync"
+version = "0.2.0"
 description = "Keeps idmap.ldb on every Samba domain controller aligned with the PDC emulator holder."
 requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
-samba-sync-idmap = "samba_sync_idmap.cli:main"
+samba-idmap-sync = "samba_idmap_sync.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

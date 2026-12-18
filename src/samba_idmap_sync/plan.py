@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from samba_sync_idmap.allocation import Allocation
-from samba_sync_idmap.change import Change
-from samba_sync_idmap.mapping import Mapping
+from samba_idmap_sync.allocation import Allocation
+from samba_idmap_sync.change import Change
+from samba_idmap_sync.mapping import Mapping
 
 
 # The changes a pass writes, the local entries it refuses to touch, and the

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from samba_sync_idmap import durable, netcache
-from samba_sync_idmap.errors import SyncError
+from samba_idmap_sync import durable, netcache
+from samba_idmap_sync.errors import SyncError
 
 NAME = "pending-cache-keys"
 

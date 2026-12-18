@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from samba_sync_idmap.errors import SyncError
+from samba_idmap_sync.errors import SyncError
 
 KINDS = ("ID_TYPE_UID", "ID_TYPE_GID", "ID_TYPE_BOTH")
 SID = re.compile(r"S-1-\d+(-\d+)+")

@@ -1,8 +1,9 @@
-# samba-sync-idmap: design
+# samba-idmap-sync: design
 
 Status: **draft, partly implemented.** Version 0.1.0 implements the pass of
-5.3 from a snapshot file (steps 1 to 7), the export of 5.5 and the safety checks
-of 5.9. The rest of the document is still design. The mechanism it rests on was checked on a running domain
+5.3 from a snapshot file (steps 1 to 7) and the safety checks of 5.9. Version 0.2.0 adds the service of 5.7, the role watch and role transfer
+of 5.2 and the SSH transport of 5.5. The repair of 5.4 is still design.
+The module was called `samba-sync-idmap` until 2026-12-18. The mechanism it rests on was checked on a running domain
 controller on 2026-12-14; section 8 gives the results. Every statement about Samba internals cites the source
 file it was read from (Samba 4.25.3, the `v4.25.3-harden2` tree). A statement
 that has not yet been checked on a running domain controller is marked
@@ -104,11 +105,16 @@ Non-goals:
 
 ### 5.1 The reference
 
-The reference is the controller that holds the PDC emulator role, discovered on
-every run from the `fSMORoleOwner` of the domain object, never configured. GPMC
-connects to that controller by default, so it is where policy permissions are
-normally edited. A controller that finds it holds the role does not pull; it
-only checks that its own allocation range is the reference range (5.2).
+The reference is the controller that holds the PDC emulator role, read from the
+`fSMORoleOwner` of the domain object in the local directory, never configured.
+GPMC connects to that controller by default, so it is where policy permissions
+are normally edited.
+
+Every controller runs the same service, `samba-idmap-sync` (5.7). It reads the
+role every 30 seconds and behaves according to it: the holder keeps its database
+in the reference layout and answers export requests; every other controller
+pulls from the holder. A role transfer is therefore noticed within 30 seconds on
+the controllers that see it, and the service changes behaviour on its own (5.2).
 
 ### 5.2 Two disjoint ranges
 
@@ -128,12 +134,68 @@ is temporary: once the reference maps the same SID, the next pull replaces it.
 Provisional entries are never copied anywhere, so two non-reference controllers
 may give the same provisional xid to different SIDs without consequence.
 
-**Role transfer.** A controller that becomes PDC emulator holder still has its
-provisional entries. Before acting as reference it renumbers each of them into
-the reference range, above the highest reference xid it holds, and sets
-`CN=CONFIG` back to the reference range. Until that has run, the others refuse
-to pull from it (the reference must report the reference range in its
-`CN=CONFIG`).
+**Role transfer.** Each controller reads, every 30 seconds, the `fSMORoleOwner`
+of the domain object in its own directory, and the replication metadata of that
+attribute: its version, and the invocation ID of the controller that made the
+last change. A change of version is a role change, even when the value reads the
+same as at the last check, so a role that went A to B and back to A between two
+checks is still seen. In a transfer the old holder writes the new owner itself
+(`getncchanges_change_master`, `source4/rpc_server/drsuapi/getncchanges.c`), so
+the originator of the change is the previous holder. In a seizure the new holder
+writes it, so the originator is the local controller; the previous holder is then
+the last other holder this controller recorded.
+
+The service acts on what it reads:
+
+- **Promotion**, on a controller that reads itself as holder at a version it has
+  not promoted at. In one transaction:
+  1. *Handover.* The previous holder's reference-range entries are pulled and
+     merged as in a pass (5.3, steps 3 and 4). This picks up what the previous
+     holder allocated since this controller's last pull. Any snapshot the
+     previous holder serves is accepted, `reference` or `handover` (5.5): a
+     previous holder that has not noticed the change yet still answers
+     `reference`, with the same content. When the handover fails, it is retried
+     at every role check for 2 minutes after the change was first seen; then the
+     promotion goes ahead without it, and the service reports a warning naming
+     the previous holder and the reason. `samba-idmap-sync
+     skip-handover`, followed by `systemctl reload samba-idmap-sync`, ends the
+     wait at once, for a seizure from a holder that is up but must not be
+     trusted.
+  2. *Gap.* Identifiers above the highest reference xid now known are left
+     unused: 1000 after a handover, 100000 without one. The base includes the
+     local reference-range entries as well as the handover's. Followers may hold
+     entries the previous holder allocated after this controller's last pull,
+     up to one interval of them when the handover is skipped; the gap keeps the
+     new holder's allocations from landing on them.
+  3. *Renumbering.* Each provisional entry is given the next xid above the gap,
+     in the order it was allocated, and its old xid is recorded for the cache
+     and SYSVOL.
+  4. `CN=CONFIG` is set to the reference range, its high-water mark above the
+     renumbered entries. A promotion that would go past the top of the reference
+     range writes nothing and fails.
+  The version promoted at is then recorded in the state file (5.7). Until the
+  promotion has committed, the controller serves only `handover` snapshots, so
+  followers cannot pull a half-promoted database.
+- **Already promoted.** A controller that reads itself as holder at the version
+  recorded in its state file does nothing more: restarting Samba, and therefore
+  the service, never promotes again. On the very first start, with no state file,
+  a holder whose `CN=CONFIG` already holds the reference range and which has no
+  provisional entry records the current version without a gap: nothing was ever
+  synchronised before.
+- **Demotion**, on a controller that held the role and no longer does.
+  `CN=CONFIG` is moved to the provisional range at once, in its own transaction,
+  so the controller stops allocating reference xids within 30 seconds. Its
+  reference-range entries stay; it serves them as a `handover` snapshot, and its
+  next pass aligns it with the new holder.
+- **Followers** that only see the holder change pull from the new holder at once.
+  Until the new holder has promoted, it serves only `handover` snapshots, which a
+  pass refuses, and the pass is retried at every role check (5.7).
+
+Entries a previous holder allocated in its last seconds as holder, and that the
+new holder never saw, are not lost: they are local reference-range entries the
+new holder does not know, which a follower keeps until the new holder gives the
+same xid to another SID. The pass then evicts them (5.3, step 3) and Samba maps
+the SID again, in the provisional range, at its next use.
 
 ### 5.3 One synchronisation pass
 
@@ -201,29 +263,81 @@ matched. Afterwards `samba-tool ntacl sysvolcheck` must pass.
 `idmap.ldb` is not reachable over LDAP, and reading it needs root. Two
 transports were considered:
 
-- **Pull over SSH (chosen).** On the reference, `samba-sync-idmap export`
-  prints the snapshot (JSON lines) and is the only command the service account
-  may run through sudo. The pulling controller verifies the reference's host
-  key, as `samba-sysvol-replication` does, and applies the snapshot locally.
+- **Pull over SSH to a local socket (chosen).** The puller runs `ssh` as root
+  with the module's key, to the `samba-idmap-sync` account of the other
+  controller. That account can run one command and nothing else: its
+  `authorized_keys` line forces `/usr/sbin/samba-idmap-sync relay`, with
+  `restrict`. `relay` runs unprivileged: it connects to the Unix socket
+  `/run/samba-idmap-sync/serve.sock` and copies what it receives to standard
+  output. That socket belongs to the socket unit
+  `samba-idmap-sync-serve.socket` (`SocketMode=0660`, group
+  `samba-idmap-sync`, `Accept=yes`), which starts one
+  `samba-idmap-sync-serve@.service` instance per connection. That instance runs
+  `samba-idmap-sync serve` as root, with the connection as standard output, and
+  prints the snapshot (JSON lines).
+- **sudo**, as `samba-sysvol-replication` does. Rejected: on a HardenBox image
+  `secop-harden` makes `/usr/bin/sudo` mode 4750, owned by `root:sudo`, and the
+  account is not in group `sudo`, so it cannot even execute it.
 - **A snapshot file inside SYSVOL**, carried by the replicator. This needs no
   new channel, but nothing guarantees the snapshot arrives before the files
   whose ACLs depend on it, and the file would be readable by every
-  authenticated user. Rejected for now.
+  authenticated user. Rejected.
+
+The socket unit does not depend on Samba, so a controller whose Samba is stopped
+still serves a handover. What `serve` prints depends on the serving
+controller's state, and says which in the snapshot header:
+
+| Serving controller | Header `source` | Content |
+|---|---|---|
+| Reads itself as holder, promotion committed at the current version | `reference` | Every reference-range entry. |
+| Anything else | `handover` | Every reference-range entry it holds, whatever its `CN=CONFIG`. |
+
+A pass accepts only a `reference` snapshot. A promotion accepts either.
+
+**The account** is a system account with shell `/bin/sh`, since sshd runs a
+forced command through the login shell, and a home of its own,
+`/var/lib/samba-idmap-sync-ssh`. The home, its `.ssh` and `authorized_keys` are
+owned by root, modes 0755, 0755 and 0644, which `StrictModes` accepts: the
+account cannot rewrite its own forced-command line. The state directory stays
+root's, mode 0700.
+
+**The client** runs `/usr/bin/ssh -F /dev/null` with `BatchMode=yes`,
+`StrictHostKeyChecking=yes`, `UserKnownHostsFile` set to
+`/etc/hardensamba/samba-idmap-sync/known_hosts`, `GlobalKnownHostsFile=/dev/null`,
+`IdentitiesOnly=yes`, `ConnectTimeout=15`, `ServerAliveInterval=15`,
+`ServerAliveCountMax=4`, the key `/etc/hardensamba/samba-idmap-sync/id_ed25519`
+and the port `idmap sync:ssh port` (5.8). `-F /dev/null` keeps root's own ssh
+configuration out of it. The other controller's address is the lowercase
+`dNSHostName` of its server object, read from the directory, and its host key
+must be recorded under that name (as `[name]:port` when the port is not 22).
+
+**Distribution.** Every controller can become the holder, and any controller can
+be a previous holder, so every controller's public key goes into every other
+controller's `authorized_keys`, and every host key into every `known_hosts`.
+Recording a host key confirms an expected fingerprint; it never accepts whatever
+answers. A later version adds `samba-idmap-sync trust <dc> --expect SHA256:...`,
+as `samba-sysvol-replication` has, and a check that every controller listed in
+the directory can be reached, so that missing trust is seen before a role
+transfer needs it. When a controller is demoted, its key is removed from every
+other controller.
 
 ### 5.6 Being called by the replicator
 
-The order that matters is **mappings first, files second**. A replicator should
-run the pass for a peer just before it copies files to that peer.
-`samba-sync-idmap sync --reference <host>` is the entry point for that, so
-`samba-sysvol-replication` can call it before each `rsync`. The service of 5.7
-remains as a safety net for controllers that receive no files for a while.
+The order that matters is **mappings first, files second**. `samba-idmap-sync
+sync` runs one pass at once, from the holder named in the local directory; it
+takes no host argument, so a caller cannot point it at a controller that is not
+the holder. It has to run on the controller that receives files.
+`samba-sysvol-replication` drives every transfer from the holder, so calling it
+before each `rsync` needs a channel to the peer that this module does not
+provide; that is the replicator's change to make, declared there as an optional
+dependency. Without it, a file can arrive before its mappings for at most one
+interval, and the repair of 5.4 covers it.
 
 ### 5.7 The service
 
-The synchronisation runs as a long-running systemd service,
-`samba-sync-idmap.service`, on every domain controller, the PDC emulator holder
-included. At the owner's request (2026-12-15) it starts automatically: it is
-started with Samba, and stopped and restarted with it.
+The service is `samba-idmap-sync.service`, installed by the `samba-idmap-sync`
+package on every domain controller with the serving units of 5.5. At the owner's request (2026-12-15) it starts
+automatically: it is started with Samba, and stopped and restarted with it.
 
 ```ini
 [Unit]
@@ -234,7 +348,7 @@ PartOf=samba-ad-dc.service
 
 [Service]
 Type=notify
-ExecStart=/usr/sbin/samba-sync-idmap run
+ExecStart=/usr/sbin/samba-idmap-sync run
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=60
@@ -243,79 +357,123 @@ RestartSec=60
 WantedBy=samba-ad-dc.service
 ```
 
-What the service does:
+**The loop.** The long-running process never imports `python3-samba`. Every 30
+seconds by default (`idmap sync:role check`, 5.8) it starts a child process,
+`samba-idmap-sync role`, which reads `smb.conf` and the local directory and
+prints one JSON line: whether this controller holds the role, the holder's host
+name, the version and the originator of the last role change, this controller's
+identity, and the configuration. Work then runs in other child processes, each
+one command of the same program. This follows contract 5.1, because
+`python3-samba` is not thread-safe, and avoids a loadparm limit seen in the lab:
+a parametric option, once read, stays in the process even after it is removed
+from the file. Each child is killed if it runs longer than its time limit.
 
-- **One cycle, one child process.** Each cycle runs in a fresh process, which
-  reads `smb.conf`, finds the PDC emulator holder and does the work. This
-  follows contract 5.1, because `python3-samba` is not thread-safe. It also
-  avoids a loadparm limit seen in the lab: a parametric option, once read,
-  stays in the process even after it is removed from the file.
-- **On the reference**, a cycle checks that `CN=CONFIG` holds the reference
-  range. After a role transfer it renumbers the provisional entries first
-  (5.2). Nothing is pulled.
-- **On every other controller**, a cycle is the pass of 5.3.
-- **Between cycles** the service sleeps for the interval of 5.8, read again at
-  every cycle. A new value therefore applies from the next cycle, with no
-  restart. `systemctl reload samba-sync-idmap` runs a cycle at once.
-- **One pass at a time.** The service and the one-shot
-  `samba-sync-idmap sync` that a replicator calls (5.6) take the same lock,
-  `/run/samba-sync-idmap.lock`, so they never write `idmap.ldb` at the same
-  time.
-- **Health that means something** (contract 4.3). Every cycle reports its
-  outcome as the unit's status line, through `sd_notify`, and in a state file
-  under `/var/lib/samba-sync-idmap`. `samba-sync-idmap status` exits non-zero
-  when the last successful pass is older than twice the interval. A failed
-  cycle does not stop the service: an unreachable reference is a normal event,
-  and the next cycle retries.
+The loop decides from the role it reads and from its state file,
+`/var/lib/samba-idmap-sync/state.json`, which it reads at start and rewrites,
+durably, after every role check and every command:
+
+| Role read | State | What runs |
+|---|---|---|
+| Holder | promoted at this version | Every interval, `check`: `CN=CONFIG` holds the reference range and no provisional entry exists. A failure is reported, not repaired silently. |
+| Holder | anything else | `promote`, with the previous holder for the handover (5.2), retried at every role check until it succeeds. |
+| Not holder | mode `reference`, or no mode | `demote`, then a pass at once. |
+| Not holder | mode `follower` | A pass (`pull`) when one is due: every interval after the last attempt, at once when the holder changed, and at every role check while the last pass failed within 10 minutes of a role change or of the service start. |
+| Cannot be read | anything | Nothing. Reported; the state is kept. |
+
+The state file records this controller's identity: the domain SID and the
+`objectGUID` of its NTDS Settings object. A state file of another identity, left
+by a controller that was demoted and joined again, is set aside and a new one is
+started; the first backup of 5.9 is named after the identity for the same
+reason.
+
+`pull`, `sync`, `promote` and `demote` take the same lock,
+`/run/samba-idmap-sync.lock`, so they never write `idmap.ldb` at the same time.
+
+The loop waits on a selector over a pipe registered with `signal.set_wakeup_fd`,
+with the next deadline as timeout, and reads a child's output through the same
+selector. `systemctl reload samba-idmap-sync` (SIGHUP) runs a role check at once
+and makes a pass due; received while a child runs, it takes effect when the child
+ends. SIGTERM kills a running child, whose uncommitted transaction tdb discards,
+and stops the loop.
+
+**Health that means something** (contract 4.3). Every role check and every
+command updates the state file (mode, holder, the last success and the last
+failure of each step, with the reason) and the unit's status line through
+`sd_notify`. The unit is reported ready after the first role check, whatever it
+found. `samba-idmap-sync status` prints that state and exits non-zero when:
+
+- the last successful role check is older than three role-check periods;
+- as a follower, no pass has succeeded for twice the interval, or, after the
+  service start or a role change, for 10 minutes;
+- as holder, `check` failed or has not succeeded for twice the interval;
+- the role reads holder but the promotion has not succeeded within 10 minutes.
+
+A promotion made without its handover is reported as a warning, which does not
+fail `status`. A failed command does not stop the service: an unreachable holder
+is a normal event, and the next attempt retries.
 
 **Enabling.** Contract 4.2 says a unit must not be enabled by default on
 install, so the package ships the service disabled. The owner decided on
 2026-12-15 that the HardenBox provisioning enables it: `provision-samba-ad.sh`,
-which both creates a forest and joins a controller, runs
-`systemctl enable samba-sync-idmap.service` when the package is installed
-(HardenSamba/Harden-Box-For-Samba-AD-ISO#18). On plain Debian, the
-administrator enables it once with `systemctl enable --now samba-sync-idmap`.
-Once enabled, the service starts with Samba at every boot.
+which both creates a forest and joins a controller, enables the unit when the
+package is installed (HardenSamba/Harden-Box-For-Samba-AD-ISO#18, to be renamed
+to `samba-idmap-sync.service`), and enables `samba-idmap-sync-serve.socket` with
+it. On plain Debian, the administrator enables both
+once with `systemctl enable --now samba-idmap-sync samba-idmap-sync-serve.socket`. Once enabled, the service
+starts with Samba at every boot.
 
 ### 5.8 Configuration
 
-The interval is a parametric option of the `[global]` section of `smb.conf`,
-in minutes. `testparm` accepts it without a warning:
+Three parametric options of the `[global]` section of `smb.conf`. `testparm`
+accepts parametric options without a warning, the space in `role check`
+included (checked with Samba 4.25.3):
 
 ```ini
 [global]
-    sync idmap:interval = 30
+    idmap sync:interval = 30
+    idmap sync:role check = 30
+    idmap sync:ssh port = 22
 ```
+
+| Option | Unit | Default | Meaning |
+|---|---|---|---|
+| `idmap sync:interval` | minutes | 30 | Time between two passes on a follower, and between two checks on the holder. |
+| `idmap sync:role check` | seconds | 30 | Time between two readings of the role. |
+| `idmap sync:ssh port` | | 22 | The port of the other controllers' sshd. Every controller uses the same. |
+
+A value that is not a positive integer is reported and the default is used. The
+options are read again at every role check, so a change applies within one role
+check, with no restart.
 
 The module only reads `smb.conf`; contract 3.1 reserves writing it to the
 component that owns it:
 
-- **On a HardenBox image**, the `hb-sambaad` template sets the option, at its
-  default of 30 (HardenSamba/Harden-Box-For-Samba-AD-ISO#18). That image's
-  `smb.conf` includes no `conf.d` directory, which is why the option is in the
-  template and not in a fragment.
-- **On plain Debian**, the administrator adds the line. Without it the module
-  uses 30 minutes.
+- **On a HardenBox image**, the `hb-sambaad` template sets
+  `idmap sync:interval`. HardenSamba/Harden-Box-For-Samba-AD-ISO#18 set it under
+  the module's former name, `sync idmap:interval`; a follow-up renames it. That
+  image's `smb.conf` includes no `conf.d` directory, which is why the option is
+  in the template and not in a fragment.
+- **On plain Debian**, the administrator adds the lines. Without them the module
+  uses the defaults.
 
-Checked in the lab: Samba's `LoadParm` returns `'45'` for
-`sync idmap:interval = 45` and `None` when the option is absent. The template of
-#18 renders, `testparm` accepts the result and `LoadParm` reads `30`.
+Checked in the lab, under the former name: Samba's `LoadParm` returns `'45'`
+for `sync idmap:interval = 45` and `None` when the option is absent. The
+template of #18 renders, `testparm` accepts the result and `LoadParm` reads `30`.
 
 ### 5.9 Safety
 
-- `samba-sync-idmap verify` prints the divergence and changes nothing.
+- `samba-idmap-sync verify` prints the divergence and changes nothing.
 - Before its first write on a controller, the module keeps a copy of
   `idmap.ldb`, taken inside the pass's transaction so that it is exactly the state
-  the pass starts from. The copy is made by a child process (`cp`): tdb holds the
+  the pass starts from. Its name carries the controller's identity (5.7). The copy is made by a child process (`cp`): tdb holds the
   transaction's locks as POSIX locks of the process, and opening then closing the
   database file in the pass's own process would release them all. It is written
   under a temporary name, flushed to disk and renamed, so a failed copy is never
   taken for a backup.
 - Every failure exits 2, so that 1 keeps meaning a divergence found by `verify`.
 - A missing `idmap.ldb` is an error; the module never creates an empty one.
-- An unreachable reference, a snapshot whose range does not match, or a
-  reference still holding provisional entries ends the pass with no change and
-  a non-zero exit status.
+- An unreachable holder, a snapshot whose range does not match, or a `handover`
+  snapshot ends the pass with no change and a non-zero exit status.
 - Every change (SID, old xid, new xid) is written to the journal.
 
 ## 6. First run on an existing domain

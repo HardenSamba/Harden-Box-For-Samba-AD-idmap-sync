@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from samba_sync_idmap.allocation import Allocation
-from samba_sync_idmap.change import ADD, EVICT, Change
-from samba_sync_idmap.idmapdb import CONFIG
-from samba_sync_idmap.plan import Plan
+from samba_idmap_sync.allocation import Allocation
+from samba_idmap_sync.change import ADD, EVICT, Change
+from samba_idmap_sync.idmapdb import CONFIG
+from samba_idmap_sync.plan import Plan
 
 
 # Adds a sidMap entry in the form Samba's own Python writes one. Going through

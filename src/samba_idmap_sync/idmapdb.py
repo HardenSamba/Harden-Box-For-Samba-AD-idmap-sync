@@ -5,10 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from samba_sync_idmap.allocation import Allocation
-from samba_sync_idmap.errors import SyncError
-from samba_sync_idmap.mapping import Mapping
-from samba_sync_idmap.xidrange import XidRange
+from samba_idmap_sync.allocation import Allocation
+from samba_idmap_sync.errors import SyncError
+from samba_idmap_sync.mapping import Mapping
+from samba_idmap_sync.xidrange import XidRange
 
 CONFIG = "CN=CONFIG"
 

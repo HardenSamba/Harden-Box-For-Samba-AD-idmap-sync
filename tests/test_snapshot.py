@@ -5,10 +5,10 @@ from __future__ import annotations
 import pytest
 
 from conftest import both, reference, sid
-from samba_sync_idmap import snapshot
-from samba_sync_idmap.errors import SyncError
+from samba_idmap_sync import snapshot
+from samba_idmap_sync.errors import SyncError
 
-HEADER = '{"format": 1, "reference": [3000000, 4000000]}\n'
+HEADER = '{"format": 1, "reference": [3000000, 4000000], "source": "reference"}\n'
 
 
 # A snapshot survives being written and read back.
@@ -41,7 +41,8 @@ def test_refuses_duplicates(second: tuple[int, int]) -> None:
 @pytest.mark.parametrize("text, reason", [
     ("", "empty"),
     ('{"format": 2, "reference": [3000000, 4000000]}\n', "format"),
-    ('{"format": 1, "reference": [4000000, 3000000]}\n', "malformed"),
+    ('{"format": 1, "reference": [4000000, 3000000], "source": "reference"}\n',
+     "malformed"),
     (HEADER + '{"sid": "S-1-x", "xid": 3000001, "type": "ID_TYPE_BOTH"}\n', "not a SID"),
     (HEADER + f'{{"sid": "{sid(1)}", "xid": true, "type": "ID_TYPE_BOTH"}}\n', "identifier"),
     (HEADER + f'{{"sid": "{sid(1)}", "xid": 3000001, "type": "BOTH"}}\n', "type"),

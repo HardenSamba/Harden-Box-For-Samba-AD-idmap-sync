@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from samba_sync_idmap.change import Change
+from samba_idmap_sync.change import Change
 
 
 # The gencache keys that may hold a stale answer after the changes: the SID's
