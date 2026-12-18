@@ -1,7 +1,8 @@
 # samba-sync-idmap: design
 
-Status: **draft, nothing implemented.** This document records the design before
-any code is written. The mechanism it rests on was checked on a running domain
+Status: **draft, partly implemented.** Version 0.1.0 implements the pass of
+5.3 from a snapshot file (steps 1 to 7), the export of 5.5 and the safety checks
+of 5.9. The rest of the document is still design. The mechanism it rests on was checked on a running domain
 controller on 2026-12-14; section 8 gives the results. Every statement about Samba internals cites the source
 file it was read from (Samba 4.25.3, the `v4.25.3-harden2` tree). A statement
 that has not yet been checked on a running domain controller is marked
