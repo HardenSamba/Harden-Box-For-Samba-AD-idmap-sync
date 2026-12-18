@@ -7,9 +7,9 @@
 # The pool, pool/main/s/samba-idmap-sync/*.deb, is the whole state. The layout is
 # the one samba-adws's and samba-powershell's archives use
 # (pool/main/<initial>/<source>/), so they can move to the ecosystem's own one
-# unchanged. Only trixie is served: the module needs Samba 4.22 or later and
-# Python 3.11 or later, which bookworm lacks. Without a key the indexes are left
-# unsigned, which apt refuses to use.
+# unchanged. Only trixie is served: the module needs Samba 4.22 or later, and
+# bookworm has 4.17. Without a key the indexes are left unsigned, which apt
+# refuses to use.
 
 set -eu
 

@@ -97,26 +97,35 @@ role check. The module never writes `smb.conf`: on a HardenBox image the
 
 **From the APT archive.** Final releases are published in a signed APT archive,
 served from the `gh-pages` branch of this repository through GitHub Pages, for
-Debian 13 (`trixie`). Prereleases, 0.2.0 among them, are not published there:
-install them from their `.deb` (below). Add the archive once, then `apt upgrade`
+Debian 13 (`trixie`). A release still marked as a prerelease is not published
+there: install it from its `.deb` (below). **The archive is not available yet:**
+it needs the setup of [docs/release.md](docs/release.md), section 3, and serves
+its first package once a final release is published. The fingerprint of its key
+will be written here:
+
+```text
+(not created yet)
+```
+
+As root, fetch the key and print its fingerprint:
+
+```sh
+apt install ca-certificates curl gpg
+curl -fsSLo /tmp/hardensamba-samba-idmap-sync.gpg https://hardensamba.github.io/samba-idmap-sync/hardensamba-samba-idmap-sync.gpg
+gpg --show-keys --with-colons /tmp/hardensamba-samba-idmap-sync.gpg | awk -F: '/^fpr:/ { print $10; exit }'
+```
+
+Go on only if it prints the fingerprint above; otherwise delete the file and
+install nothing from the archive. Then add the archive once, and `apt upgrade`
 brings each new release:
 
 ```sh
-sudo apt install ca-certificates curl gpg
-curl -fsSLo /tmp/hardensamba-samba-idmap-sync.gpg https://hardensamba.github.io/samba-idmap-sync/hardensamba-samba-idmap-sync.gpg \
-  && sudo install -m 0644 /tmp/hardensamba-samba-idmap-sync.gpg /usr/share/keyrings/hardensamba-samba-idmap-sync.gpg
-gpg --show-keys /usr/share/keyrings/hardensamba-samba-idmap-sync.gpg
+install -m 0644 /tmp/hardensamba-samba-idmap-sync.gpg /usr/share/keyrings/hardensamba-samba-idmap-sync.gpg
 echo "deb [signed-by=/usr/share/keyrings/hardensamba-samba-idmap-sync.gpg] https://hardensamba.github.io/samba-idmap-sync trixie main" \
-  | sudo tee /etc/apt/sources.list.d/samba-idmap-sync.list
-sudo apt update
-sudo apt install samba-idmap-sync
+  > /etc/apt/sources.list.d/samba-idmap-sync.list
+apt update
+apt install samba-idmap-sync
 ```
-
-`gpg --show-keys` prints the key's fingerprint on the line under `pub`. It must
-be the archive's, which is written here once the archive's key exists
-([docs/release.md](docs/release.md), section 3). A key with another fingerprint
-is not this archive's: delete it and the source file, and install nothing from
-the archive.
 
 **From a release's `.deb`**, on every domain controller, from the file attached
 to a [release](https://github.com/HardenSamba/samba-idmap-sync/releases):

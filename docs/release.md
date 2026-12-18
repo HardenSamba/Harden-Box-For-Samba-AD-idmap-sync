@@ -62,7 +62,7 @@ so it waits for the owner's approval. Then it:
    [`tools/release/apt_publish.sh`](../tools/release/apt_publish.sh), publishes
    the public key beside them as `hardensamba-samba-idmap-sync.gpg`, and
    verifies every `InRelease` with that public key alone. `bookworm` is not
-   served: the module needs Samba 4.22 and Python 3.11;
+   served: the module needs Samba 4.22, and bookworm has 4.17;
 5. pushes the branch, and asks GitHub Pages to serve it.
 
 The archive therefore serves the bytes the owner tested, never a second build of
@@ -84,6 +84,10 @@ since the indexes are rebuilt from the pool.
 
 ## 3. Setting the archive up
 
+The repository must be **public**: on the HardenSamba organisation's plan,
+GitHub Pages and environments with required reviewers are offered for public
+repositories only. The script checks it first.
+
 Once, after the workflow reached `main`, the owner runs on a machine where `gh`
 is logged in with the repository's admin rights:
 
@@ -102,12 +106,16 @@ It skips each step already done:
 4. **The signing key.** It is made in a temporary directory and stored only as
    the environment's secret `APT_SIGNING_KEY`, unless one is stored already:
    the script never makes a second key. It prints the fingerprint, which then
-   goes into the README, "Installation", so that a controller can check the key
-   it fetched. The key is valid for five years and cannot be backed up: before
+   goes into the README, "Installation", in place of "(not created yet)", so
+   that a controller can check the key it fetched; the README's "not available
+   yet" goes once the first package is served. The key is valid for five years and cannot be backed up: before
    it expires, delete the secret, run the script again, and update the README.
 5. **A run of the workflow** for the tag given, by default the latest final
-   release. With no final release yet, the step is skipped: publishing the first
-   one starts the workflow.
+   release. With no final release yet, the step is skipped. A final release
+   tagged on a commit that contains the workflow starts it when published; one
+   tagged before, such as v0.2.0, starts nothing, and is published by running
+   the script again with its tag, or the `gh workflow run` command of section 2,
+   once it is final.
 
 The script refuses to run while a repository-level `APT_SIGNING_KEY` exists,
 which every writer could read, and stops when it cannot tell whether a secret

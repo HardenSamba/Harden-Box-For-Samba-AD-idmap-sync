@@ -14,8 +14,9 @@
 #   3. GitHub Pages, serving that branch;
 #   4. the signing key, made here and stored only in the environment's secret;
 #   5. a run of the release workflow for the tag, by default the latest final
-#      release; skipped when there is none yet, since publishing the first one
-#      starts the workflow itself.
+#      release; skipped when there is none yet.
+# The repository must be public: on the organisation's plan, GitHub Pages and
+# environments with required reviewers are offered for public repositories only.
 # So a run that stopped halfway is simply run again.
 #
 # A writer of the repository can neither read the key from a workflow of their
@@ -49,12 +50,19 @@ absent() {
     esac
 }
 
+VISIBILITY=$(gh api "repos/$REPOSITORY" --jq .visibility)
+[ "$VISIBILITY" = public ] \
+    || fail "$REPOSITORY is $VISIBILITY: GitHub Pages and the approved release environment need a public repository on this plan."
 gh api "repos/$REPOSITORY/contents/.github/workflows/release.yml" >/dev/null 2>&1 \
     || fail "release.yml is not on the default branch of $REPOSITORY yet; merge it first."
 absent "repos/$REPOSITORY/actions/secrets/APT_SIGNING_KEY" \
     || fail "a repository secret APT_SIGNING_KEY exists, which every writer can read. Remove it first: gh secret delete APT_SIGNING_KEY --repo $REPOSITORY"
-# gh release view names the latest final release: never a draft or a prerelease.
-TAG=${1:-$(gh release view --repo "$REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)}
+# The latest final release, never a draft or a prerelease. None is a 404; any
+# other error stops the script rather than being read as "none".
+TAG=${1:-}
+if [ -z "$TAG" ] && ! absent "repos/$REPOSITORY/releases/latest"; then
+    TAG=$(gh api "repos/$REPOSITORY/releases/latest" --jq .tag_name)
+fi
 LOGIN=$(gh api user --jq .login)
 USER_ID=$(gh api user --jq .id)
 
@@ -116,8 +124,10 @@ else
 fi
 
 if [ -z "$TAG" ]; then
-    echo "5. No final release yet: publishing the first one starts the workflow, whose"
-    echo "   deployment then waits for approval on the run's page."
+    echo "5. No final release yet. A final release tagged on a commit that contains"
+    echo "   release.yml starts the workflow when it is published. One tagged before,"
+    echo "   such as v0.2.0, starts nothing: once it is final, run this script again or:"
+    echo "     gh workflow run release.yml --repo $REPOSITORY --ref main -f tag=vX.Y.Z"
     exit 0
 fi
 echo "5. The release of $TAG"

@@ -56,3 +56,13 @@ def test_prereleases_are_not_served() -> None:
     assert "types: [released]" in text(".github/workflows/release.yml")
     assert "!github.event.release.prerelease" in text(".github/workflows/release.yml")
     assert "'draft=false prerelease=false'" in text("tools/release/fetch_release_deb.sh")
+
+
+# The setup script refuses a private repository, where the plan offers neither
+# Pages nor an approved environment, and never reads a failed lookup as "no
+# release".
+def test_the_setup_checks_what_it_needs() -> None:
+    setup = text("tools/release/make_apt_signing_key.sh")
+    assert '[ "$VISIBILITY" = public ]' in setup
+    assert 'absent "repos/$REPOSITORY/releases/latest"' in setup
+    assert "2>/dev/null || true)}" not in setup
