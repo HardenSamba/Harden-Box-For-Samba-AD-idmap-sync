@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from samba_sync_idmap.allocation import Allocation
@@ -12,11 +13,12 @@ CONFIG = "CN=CONFIG"
 
 
 # Opens idmap.ldb at the given path, or where smb.conf puts it when the path is None.
-# Samba's IDmapDB parses SIDs the way Samba itself stores them.
+# Samba's IDmapDB parses SIDs the way Samba itself stores them, but resolves a relative
+# path inside the private directory, so the path is made absolute first.
 def open_db(path: str | None, lp: Any) -> Any:
     from samba.idmap import IDmapDB
 
-    return IDmapDB(url=path, lp=lp)
+    return IDmapDB(url=None if path is None else str(Path(path).resolve()), lp=lp)
 
 
 # The first value of an attribute, as an integer.

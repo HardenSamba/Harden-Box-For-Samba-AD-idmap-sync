@@ -30,6 +30,16 @@ def database(tmp_path: Path, entries: dict[int, int], next_xid: int = 3000100) -
     return db
 
 
+# A relative path names a file of the current directory, not of Samba's private
+# directory, where IDmapDB would otherwise look for it.
+def test_relative_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from samba.param import LoadParm
+
+    monkeypatch.chdir(tmp_path)
+    idmapdb.open_db("relative.ldb", LoadParm()).add_ldif(INIT)
+    assert (tmp_path / "relative.ldb").exists()
+
+
 # The entries and CN=CONFIG are read back as written.
 def test_reads(tmp_path: Path) -> None:
     db = database(tmp_path, {1100: 3000001, 1101: 4000002})
