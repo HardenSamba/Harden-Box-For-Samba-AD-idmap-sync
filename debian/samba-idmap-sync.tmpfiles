@@ -1,0 +1,5 @@
+# The SSH account's home: owned by root, so that the account cannot rewrite
+# its own forced-command line, and in modes StrictModes accepts.
+d /var/lib/samba-idmap-sync-ssh 0755 root root -
+d /var/lib/samba-idmap-sync-ssh/.ssh 0755 root root -
+f /var/lib/samba-idmap-sync-ssh/.ssh/authorized_keys 0644 root root -

@@ -1,0 +1,33 @@
+#!/usr/bin/make -f
+# Builds the samba-idmap-sync package.
+#
+# No pybuild: the code is one pure-Python package, copied into the Python path
+# as it is and byte-compiled by dh_python3 at install time. The test suite runs
+# in CI rather than at build time: it needs python3-samba, which a build
+# machine has no other reason to carry.
+
+PKG = debian/samba-idmap-sync
+
+%:
+	dh $@ --with python3,installsysusers
+
+override_dh_auto_build:
+
+override_dh_auto_test:
+
+override_dh_auto_install:
+	install -d $(PKG)/usr/lib/python3/dist-packages
+	cp -a src/samba_idmap_sync $(PKG)/usr/lib/python3/dist-packages/
+	find $(PKG) -name __pycache__ -prune -exec rm -rf {} +
+	find $(PKG)/usr/lib/python3 -type f -name '*.py' -exec chmod 0644 {} +
+	install -D -m 0755 debian/samba-idmap-sync.wrapper $(PKG)/usr/sbin/samba-idmap-sync
+	install -d $(PKG)/usr/lib/systemd/system
+	install -m 0644 systemd/samba-idmap-sync.service systemd/samba-idmap-sync-serve.socket \
+	    systemd/samba-idmap-sync-serve@.service $(PKG)/usr/lib/systemd/system/
+
+# Installed, never enabled and never started (contract 4.2): the HardenBox
+# provisioning or the administrator enables them once the controller trusts
+# the others. --no-stop-on-upgrade keeps a running service running across an
+# upgrade; postinst then restarts it onto the new code.
+override_dh_installsystemd:
+	dh_installsystemd --no-enable --no-start --no-stop-on-upgrade

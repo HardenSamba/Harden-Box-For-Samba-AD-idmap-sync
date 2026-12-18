@@ -1,0 +1,6 @@
+/.debhelper/
+/samba-idmap-sync/
+/debhelper-build-stamp
+/files
+/*.substvars
+/*.debhelper

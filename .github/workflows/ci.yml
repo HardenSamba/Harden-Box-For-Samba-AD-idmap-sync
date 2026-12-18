@@ -22,3 +22,26 @@ jobs:
       - name: Tests
         run: |
           python3 -m pytest tests -q
+
+  # The package built, checked by lintian, installed with apt as a controller
+  # would install it, reinstalled and purged.
+  package:
+    runs-on: ubuntu-latest
+    container: debian:stable
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tooling
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential debhelper dh-python python3 lintian
+      - name: Build
+        run: dpkg-buildpackage -us -uc -b
+      - name: Lintian
+        run: lintian --fail-on error,warning ../samba-idmap-sync_*_all.deb
+      - name: Install
+        run: apt-get install -y ../samba-idmap-sync_*_all.deb
+      - name: Check the installation
+        run: sh tests/package/check_install.sh
+      - name: Reinstall and purge
+        run: sh tests/package/check_upgrade_and_purge.sh "$(ls ../samba-idmap-sync_*_all.deb)"

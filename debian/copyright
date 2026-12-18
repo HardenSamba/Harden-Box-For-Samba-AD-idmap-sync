@@ -1,0 +1,16 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: samba-idmap-sync
+Upstream-Contact: HardenSamba <https://github.com/HardenSamba>
+Source: https://github.com/HardenSamba/samba-idmap-sync
+Comment:
+ The licence of this module has not been chosen yet (README, "Licence";
+ docs/design.md, section 7). This file records that as it stands rather
+ than inventing terms. The module imports Samba's Python bindings, which
+ are licensed GPL-3.0-or-later.
+
+Files: *
+Copyright: 2026 HardenSamba
+License: not-yet-chosen
+ No licence has been chosen for this software yet. Until one is published,
+ all rights are reserved by the rights holder named above. Use, copying and
+ redistribution require the rights holder's written permission.

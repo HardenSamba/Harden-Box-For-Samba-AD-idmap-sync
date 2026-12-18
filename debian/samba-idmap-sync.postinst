@@ -1,0 +1,36 @@
+#!/bin/sh
+# Creates this controller's SSH key and known_hosts, then leaves the units as
+# they are: installed disabled on a first installation (contract 4.2), and the
+# service restarted onto the new code on an upgrade if it was running.
+#
+# The account and its home are created by debhelper's sysusers and tmpfiles
+# snippets below. Nothing here may fail the installation: a controller with
+# no domain yet is a normal state.
+set -e
+
+DIR=/etc/hardensamba/samba-idmap-sync
+
+#DEBHELPER#
+
+case "$1" in
+    configure)
+        install -d -m 0755 /etc/hardensamba
+        install -d -m 0700 "$DIR"
+        if [ ! -e "$DIR/id_ed25519" ]; then
+            ssh-keygen -q -t ed25519 -N "" -C "samba-idmap-sync@$(hostname -f 2>/dev/null || hostname)" \
+                -f "$DIR/id_ed25519"
+        fi
+        [ -e "$DIR/known_hosts" ] || install -m 0644 /dev/null "$DIR/known_hosts"
+        if [ -n "${2:-}" ]; then
+            if [ -d /run/systemd/system ]; then
+                deb-systemd-invoke try-restart samba-idmap-sync.service >/dev/null 2>&1 || true
+            fi
+        else
+            echo "samba-idmap-sync: the units are installed and left disabled." >&2
+            echo "samba-idmap-sync: exchange keys between controllers (man samba-idmap-sync, TRUST), then:" >&2
+            echo "samba-idmap-sync:     systemctl enable --now samba-idmap-sync samba-idmap-sync-serve.socket" >&2
+        fi
+        ;;
+esac
+
+exit 0

@@ -41,9 +41,9 @@ writes:
     - /var/lib/samba-idmap-sync-ssh
     - /run/samba-idmap-sync.lock
     - /run/samba-idmap-sync
-    - /lib/systemd/system/samba-idmap-sync.service
-    - /lib/systemd/system/samba-idmap-sync-serve.socket
-    - /lib/systemd/system/samba-idmap-sync-serve@.service
+    - /usr/lib/systemd/system/samba-idmap-sync.service
+    - /usr/lib/systemd/system/samba-idmap-sync-serve.socket
+    - /usr/lib/systemd/system/samba-idmap-sync-serve@.service
   service_accounts:
     - samba-idmap-sync
   directory_objects: []

@@ -1,0 +1,18 @@
+#!/bin/sh
+# On purge, removes this controller's key, its known_hosts and the SSH
+# account's home, which hold only trust between controllers. The state
+# directory /var/lib/samba-idmap-sync is kept: it holds the copy of idmap.ldb
+# taken before the first write, the one way back. The account is kept, as
+# Debian keeps system accounts.
+set -e
+
+case "$1" in
+    purge)
+        rm -rf /etc/hardensamba/samba-idmap-sync /var/lib/samba-idmap-sync-ssh
+        rmdir --ignore-fail-on-non-empty /etc/hardensamba 2>/dev/null || true
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0

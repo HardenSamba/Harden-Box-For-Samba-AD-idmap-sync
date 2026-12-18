@@ -1,0 +1,4 @@
+# The account other controllers reach over SSH. It can only run its forced
+# command, "samba-idmap-sync relay", which reads the serve socket through the
+# group of the same name. sshd runs a forced command through the login shell.
+u samba-idmap-sync - "samba-idmap-sync relay" /var/lib/samba-idmap-sync-ssh /bin/sh
