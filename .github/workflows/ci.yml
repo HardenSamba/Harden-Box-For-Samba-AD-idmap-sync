@@ -46,3 +46,19 @@ jobs:
         run: sh tests/package/check_install.sh
       - name: Reinstall and purge
         run: sh tests/package/check_reinstall_and_purge.sh "$(ls ../samba-idmap-sync_*_all.deb)"
+
+  # The release's publishing tool, exercised on every change: the package goes
+  # into a signed archive made by tools/release/apt_publish.sh, and the
+  # container that built it installs it from there through apt alone.
+  archive:
+    runs-on: ubuntu-latest
+    container: debian:stable
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential debhelper dh-python python3
+          dpkg-buildpackage -us -uc -b
+      - name: Install from a signed archive, through apt alone
+        run: sh tests/package/test_apt_archive.sh ../samba-idmap-sync_*_all.deb
