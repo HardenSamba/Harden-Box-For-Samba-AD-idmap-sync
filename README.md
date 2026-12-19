@@ -209,9 +209,11 @@ dpkg-reconfigure samba-idmap-sync
 
 ## Related modules
 
-- [samba-sysvol-replication](https://github.com/HardenSamba/samba-sysvol-replication)
-  copies SYSVOL between controllers with POSIX ACLs and extended attributes.
-  It is the replicator this module is designed for first.
+- [samba-sysvol-pull](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Sysvol-Replication)
+  copies SYSVOL to every Samba controller with its NT and POSIX permissions.
+  It asks `samba-idmap-sync role` for the reference, runs
+  `samba-idmap-sync sync` first, and copies with rsync, POSIX ACLs and
+  extended attributes included, only from that reference.
 - [tis-sysvolsync](https://github.com/tranquilit/tis-sysvolsync) is the
   Tranquil IT replicator, which runs `sysvolreset` after each change instead.
 
