@@ -10,7 +10,7 @@ from typing import Any
 from samba_idmap_sync import context, lock, passes, pending, role, snapshot
 from samba_idmap_sync.errors import SyncError
 
-ON_HOLDER = "this controller holds the PDC emulator role; it is the reference"
+ON_HOLDER = "this controller is the reference"
 
 
 # The snapshot named on the command line, - meaning standard input.

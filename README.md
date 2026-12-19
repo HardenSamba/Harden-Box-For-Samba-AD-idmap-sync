@@ -1,7 +1,8 @@
 # samba-idmap-sync
 
-> Keeps `idmap.ldb` on every Samba domain controller aligned with the PDC
-> emulator holder, entry by entry and without restarting Samba.
+> Keeps `idmap.ldb` on every Samba domain controller aligned with a reference
+> Samba controller, the PDC emulator holder by default, entry by entry and
+> without restarting Samba.
 
 **Requires: a running Samba Active Directory domain controller, on Debian
 stable, and a SYSVOL replicator that carries POSIX ACLs.**
@@ -67,7 +68,11 @@ The design, those results and what is still unchecked are in
 ## How it is meant to work
 
 - The controller that holds the PDC emulator role is the reference. It keeps the
-  default identifier range, 3000000 to 4000000.
+  default identifier range, 3000000 to 4000000. When that controller runs
+  Windows, which has no `idmap.ldb`, `idmap sync:reference` must name a Samba
+  controller instead, or nothing is synchronised and the error is reported;
+  `idmap sync:reference priority = reference` makes the named controller the
+  reference even when the holder runs Samba.
 - Every other controller allocates its own identifiers in a separate
   provisional range, 4000001 to 5000000, so it never collides with the
   reference.
@@ -81,17 +86,24 @@ The design, those results and what is still unchecked are in
   files that carried an old identifier get their POSIX ACL recomputed from their
   stored NT descriptor.
 
-The interval, in minutes, the role-check period, in seconds, and the SSH port are
-parametric options of the `[global]` section of `smb.conf`, read again at every
-role check. The module never writes `smb.conf`: on a HardenBox image the
-`hb-sambaad` template sets them, and elsewhere the administrator adds them.
+The interval, in minutes, the role-check period, in seconds, the SSH port and
+the reference are parametric options of the `[global]` section of `smb.conf`,
+read again at every role check: a change needs no restart, of the module or of
+`samba-ad-dc`. On installation, the package adds those that are missing, with
+their defaults, and keeps every value already set (`samba-idmap-sync configure`
+does the same by hand):
 
 ```ini
 [global]
     idmap sync:interval = 30
     idmap sync:role check = 30
     idmap sync:ssh port = 22
+    idmap sync:reference priority = pdc
+    # idmap sync:reference = <DNS name of a Samba domain controller>
 ```
+
+Every controller must carry the same `idmap sync:reference` and
+`idmap sync:reference priority`.
 
 ## Installation
 

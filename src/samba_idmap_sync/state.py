@@ -14,8 +14,9 @@ NAME = "state.json"
 
 
 # What the service knows between role checks, tied to this controller's identity:
-# the mode, role versions, holders and handover source that decide what runs, and
-# the last success, failure and reason of each step (design 5.7).
+# the mode, role versions, holders and handover source that decide what runs, the
+# last success, failure and reason of each step, where the reference comes from,
+# and whether the next promotion keeps the database as it is (design 5.1, 5.7).
 @dataclass(frozen=True)
 class State:
     identity: str = ""
@@ -36,6 +37,8 @@ class State:
     marks: dict[str, float] = field(default_factory=dict)
     reasons: dict[str, str] = field(default_factory=dict)
     warning: str | None = None
+    source: str | None = None
+    adopt_due: bool = False
 
 
 # The state as written to the file.

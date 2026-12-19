@@ -1,6 +1,6 @@
 .TH SAMBA-IDMAP-SYNC 8 "December 2026" "samba-idmap-sync 0.2.2" "System Administration"
 .SH NAME
-samba-idmap-sync \- keep idmap.ldb aligned with the PDC emulator holder
+samba-idmap-sync \- keep idmap.ldb aligned with a reference Samba controller
 .SH SYNOPSIS
 .B samba-idmap-sync
 .RI [ options ]
@@ -11,8 +11,13 @@ Samba maps every SID to a Unix identifier in
 .IR idmap.ldb ,
 and each domain controller fills its own copy.
 .B samba-idmap-sync
-keeps the copies aligned with the controller that holds the PDC emulator role,
-entry by entry and in one transaction, without restarting Samba.
+keeps the copies aligned with a reference Samba controller, entry by entry and
+in one transaction, without restarting Samba. The reference is the controller
+that holds the PDC emulator role, unless it runs Windows or
+.B idmap sync:reference priority
+gives priority to the controller
+.B idmap sync:reference
+names.
 .PP
 .B samba-idmap-sync.service
 runs
@@ -42,10 +47,10 @@ Print the service's state; exit 1 when something is wrong, and 2 when the
 state is missing or cannot be read (run it as root).
 .TP
 .B role
-Print what the local directory says about the PDC emulator role.
+Print what the local directory and smb.conf say about the reference.
 .TP
 .B sync
-Run one pass now, from the holder the local directory names.
+Run one pass now, from the reference.
 .TP
 .BI "pull \-\-from " host
 Run one pass now, from the given controller.
@@ -55,6 +60,11 @@ Print what a pass from a snapshot file would write, and write nothing.
 .TP
 .BI "apply \-\-snapshot " file
 Run one pass from a snapshot file.
+.TP
+.BI "configure " "\fR[\fP\-\-smb\-conf \fIfile\fP\fR]\fP"
+Add the module's missing options to smb.conf, with their defaults, and keep
+every value already set. The previous file is kept as
+.IR /var/lib/samba-idmap-sync/smb.conf.before-configure .
 .TP
 .B check
 Succeed when this controller holds the role and its database is in the
@@ -98,6 +108,25 @@ Seconds between two readings of the role. Default 30.
 .TP
 .B idmap sync:ssh port
 The port of the other controllers' sshd. Default 22.
+.TP
+.B idmap sync:reference
+The DNS name of a Samba domain controller of the domain to take as reference.
+Required when the PDC emulator holder runs Windows. No default.
+.TP
+.B idmap sync:reference priority
+.B pdc
+(default): the PDC emulator holder is the reference when it runs Samba.
+.BR reference :
+the controller
+.B idmap sync:reference
+names is the reference.
+.PP
+Every controller must carry the same two reference options. The options are
+read again at every role check; neither the service nor samba-ad-dc needs a
+restart. On installation the package runs
+.BR "samba-idmap-sync configure" ,
+which adds the missing options with their defaults and keeps every value
+already set.
 .SH TRUST
 Every controller can become the holder, so every controller trusts every other
 one, in both directions. For each pair of controllers A and B, on B, add A's

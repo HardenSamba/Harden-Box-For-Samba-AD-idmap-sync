@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from conftest import IDENTITY, seen
-from samba_idmap_sync import decide, outcome
+from samba_idmap_sync import decide, outcome, reference
 from samba_idmap_sync.action import CHECK, DEMOTE, PROMOTE, PULL, Action
 from samba_idmap_sync.state import State
 
@@ -161,3 +161,29 @@ def test_state_of_another_identity_is_ignored() -> None:
                 seen_version=1, started=START)
     state, action = decide.step(old, seen("dc1", originator="dc1"), START)
     assert state.identity == IDENTITY and action == promote(1, "--adopt")
+
+
+# A reference that stays the same controller when its source moves, from the PDC
+# emulator role to smb.conf or back, keeps its database: an adoption, no handover.
+def test_source_change_on_the_same_reference_adopts() -> None:
+    state, _ = turn(FRESH, "dc2", START)
+    state, _ = turn(state, "dc1", START + 30, version=2, originator="dc2")
+    named = reference.named_version("dc1")
+    state, action = decide.step(state, seen("dc1", named, None, reference.SETTING), START + 60)
+    assert action == promote(named, "--adopt")
+    state = outcome.record(state, action, True, "", START + 60)
+    assert not state.adopt_due and state.source == reference.SETTING
+    assert decide.step(state, seen("dc1", 3, "dc1"), START + 90)[1] == promote(3, "--adopt")
+
+
+# A named reference that moves to this controller hands over from the previous one,
+# and a follower pulls from the named reference as soon as it is named.
+def test_named_reference_moves() -> None:
+    state, _ = turn(FRESH, "dc2", START)
+    named = reference.named_version("dc1")
+    state, action = decide.step(state, seen("dc1", named, None, reference.SETTING), START + 30)
+    assert action == promote(named, "--from", "dc2")
+    follower, _ = turn(FRESH, "dc2", START)
+    moved = reference.named_version("dc3")
+    assert decide.step(follower, seen("dc3", moved, None, reference.SETTING), START + 30)[1] == \
+        Action(PULL, ("--from", "dc3"))

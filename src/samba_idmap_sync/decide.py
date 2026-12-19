@@ -15,14 +15,26 @@ REFERENCE = "reference"
 HANDOVER_FAILED = "handover from"
 
 
+# True when a new role version only moved where the reference comes from: this
+# controller was the reference at the last check and still is, through the PDC
+# emulator role instead of smb.conf or the other way round. Its database is kept.
+def kept(state: State, obs: Observation, changed: bool) -> bool:
+    return changed and obs.holds and state.holds is True and obs.holder == state.holder \
+        and state.source not in (None, obs.source)
+
+
 # The state after a successful role check. A new role version is a role change:
 # its originator, when it is another controller, is the previous holder to take a
-# handover from; otherwise, after a seizure, it is the last other holder seen.
+# handover from; otherwise, after a seizure, it is the last other holder seen. A
+# change that only moved the reference's source is no handover but an adoption.
 def observed(state: State, obs: Observation, now: float) -> State:
     if state.identity != obs.identity:
         state = State(identity=obs.identity, started=state.started)
     changed = obs.version != state.seen_version
+    keep = kept(state, obs, changed)
     origin = obs.originator if obs.originator not in (None, obs.self_host) else state.last_holder
+    if keep:
+        origin = None
     return replace(
         state, seen_version=obs.version, holder=obs.holder, holds=obs.holds,
         interval_minutes=obs.settings.interval_minutes,
@@ -33,6 +45,7 @@ def observed(state: State, obs: Observation, now: float) -> State:
         else state.handover_from,
         change_seen=now if changed else state.change_seen,
         pass_due=state.pass_due or changed or obs.holder != state.holder,
+        source=obs.source, adopt_due=keep if changed else state.adopt_due,
         marks={**state.marks, "role_ok": now})
 
 
@@ -55,7 +68,8 @@ def holder_action(state: State, obs: Observation, now: float, skip: bool) -> Act
         return Action(CHECK) if due else None
     late = handover_late(state, now, skip)
     source = () if state.handover_from is None or late else ("--from", state.handover_from)
-    adopt = ("--adopt",) if state.mode is None and state.promoted_version is None else ()
+    first = state.mode is None and state.promoted_version is None
+    adopt = ("--adopt",) if first or state.adopt_due else ()
     return Action(PROMOTE, source + adopt + ("--version", str(obs.version)), obs.version)
 
 

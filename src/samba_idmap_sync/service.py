@@ -22,6 +22,8 @@ def check_role(current: State, options: list[str], skip: bool) -> tuple[
     ok, out, why = children.run(children.program(options, ["role"]), children.ROLE_LIMIT)
     now = time.time()
     if not ok:
+        if why != current.reasons.get("role") or not health.failing(current, "role"):
+            print(f"role: {why}", flush=True)
         failed = replace(current, marks={**current.marks, "role_error": now},
                          reasons={**current.reasons, "role": why})
         return failed, None, None
@@ -57,7 +59,8 @@ def summary(current: State) -> str:
                 if health.failing(current, name)]
     notes = failures[:1] + ([current.warning] if current.warning else []) + \
         current.config_problems[:1]
-    return "; ".join([f"{current.mode or 'starting'}, holder {current.holder}", *notes])
+    named = " (idmap sync:reference)" if current.source == "setting" else ""
+    return "; ".join([f"{current.mode or 'starting'}, holder {current.holder}{named}", *notes])
 
 
 # One turn: a role check, saved and reported at once (the unit is ready after the

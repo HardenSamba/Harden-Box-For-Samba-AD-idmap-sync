@@ -26,7 +26,7 @@ def promoted(state: State, action: Action) -> State:
     warning = f"promoted without the handover from {state.handover_from}: " \
         f"{skip_reason(state)}" if skipped else None
     return replace(state, mode=REFERENCE, promoted_version=action.version, warning=warning,
-                   check_due=False)
+                   check_due=False, adopt_due=False)
 
 
 # The state once a command has ended: its success or failure, with the reason, is

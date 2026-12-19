@@ -7,7 +7,8 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
-from samba_idmap_sync import errors, follow_commands, role_commands, service_commands
+from samba_idmap_sync import configure_command, errors, follow_commands, role_commands
+from samba_idmap_sync import service_commands
 from samba_idmap_sync.arguments import build_parser
 
 WITH_SAMBA: dict[str, Callable[[Any, argparse.Namespace], int]] = {
@@ -15,6 +16,7 @@ WITH_SAMBA: dict[str, Callable[[Any, argparse.Namespace], int]] = {
     "promote": role_commands.transition, "demote": role_commands.transition,
     "check": role_commands.check, "verify": follow_commands.verify,
     "apply": follow_commands.apply, "pull": follow_commands.pull, "sync": follow_commands.pull,
+    "configure": configure_command.configure,
 }
 WITHOUT_SAMBA: dict[str, Callable[[argparse.Namespace], int]] = {
     "run": service_commands.run, "status": service_commands.status,

@@ -64,11 +64,21 @@ def test_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert service.summary(current).startswith("reference, holder dc1")
 
 
-# A role that cannot be read is recorded with its reason, and nothing runs.
-def test_unreadable_role(monkeypatch: pytest.MonkeyPatch) -> None:
+# A role that cannot be read is recorded with its reason, and nothing runs. The
+# reason reaches the journal once, not at every role check, and again when it
+# changes or comes back after a success.
+def test_unreadable_role(monkeypatch: pytest.MonkeyPatch,
+                         capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(children, "run", lambda argv, limit: (False, "", "no sam.ldb"))
     current, action, reading = service.check_role(State(identity=IDENTITY), [], False)
     assert action is None and reading is None and current.reasons == {"role": "no sam.ldb"}
+    assert capsys.readouterr().out == "role: no sam.ldb\n"
+    current, _, _ = service.check_role(current, [], False)
+    assert capsys.readouterr().out == ""
+    later = current.marks["role_error"] + 1
+    recovered = replace(current, marks={**current.marks, "role_ok": later})
+    service.check_role(recovered, [], False)
+    assert capsys.readouterr().out == "role: no sam.ldb\n"
 
 
 # The relay copies what the serve socket answers to standard output.

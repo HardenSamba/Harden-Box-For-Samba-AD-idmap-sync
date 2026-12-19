@@ -33,6 +33,26 @@ def test_read() -> None:
     assert settings.from_dict(found.as_dict()) == found
 
 
+# The named reference is kept in lower case, without a final dot; its priority is
+# pdc by default, and falls back to pdc, with a reason, when it is not one of the
+# two values or when no controller is named.
+def test_reference_options() -> None:
+    found = settings.read(Options({settings.REFERENCE: " DC3.Example. ",
+                                   settings.PRIORITY: "Reference"}))
+    assert (found.reference, found.priority, found.problems) == (
+        "dc3.example", settings.REFERENCE_FIRST, ())
+    assert settings.from_dict(found.as_dict()) == found
+    wrong = settings.read(Options({settings.REFERENCE: "dc3.example",
+                                   settings.PRIORITY: "first"}))
+    assert (wrong.priority, wrong.problems) == (settings.PDC_FIRST, (
+        "idmap sync:reference priority = 'first' is neither 'pdc' nor 'reference'; "
+        "'pdc' is used",))
+    alone = settings.read(Options({settings.PRIORITY: "reference"}))
+    assert (alone.reference, alone.priority) == (None, settings.PDC_FIRST)
+    assert alone.problems == ("idmap sync:reference priority = 'reference' but "
+                              "idmap sync:reference is not set; the PDC emulator holder is used",)
+
+
 # ssh ignores root's configuration, trusts only the module's known_hosts, uses the
 # configured port and asks for the relay.
 def test_ssh_command() -> None:
