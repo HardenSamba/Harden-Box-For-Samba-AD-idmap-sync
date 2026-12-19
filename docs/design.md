@@ -447,6 +447,12 @@ default is written to the journal and kept in the state.
   the last promotion;
 - the role reads holder but the promotion has not succeeded within 10 minutes.
 
+The state keeps each step's last failure and its reason after a later success.
+`status` prints under `reasons` only the steps whose last failure is more
+recent than their last success, and the others under `resolved_reasons`, so
+that a failure already fixed does not read as the current one; the unit's
+status line follows the same rule.
+
 It exits 2 and prints no state when the state file is missing, because the
 service never ran on the controller, or cannot be read, for instance when
 `status` is run without root: an empty state would read as a service that has

@@ -7,7 +7,8 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from samba_idmap_sync import children, decide, observation, outcome, sdnotify, signals, state
+from samba_idmap_sync import children, decide, health, observation, outcome, sdnotify
+from samba_idmap_sync import signals, state
 from samba_idmap_sync.action import PROMOTE, Action
 from samba_idmap_sync.state import State
 
@@ -52,9 +53,8 @@ def work(current: State, action: Action | None, seen: observation.Observation,
 
 # One line for the unit's status: the mode, the holder and the last failure, if any.
 def summary(current: State) -> str:
-    marks = current.marks
     failures = [f"{name}: {why}" for name, why in current.reasons.items()
-                if marks.get(f"{name}_error", -1.0) > marks.get(f"{name}_ok", -1.0)]
+                if health.failing(current, name)]
     notes = failures[:1] + ([current.warning] if current.warning else []) + \
         current.config_problems[:1]
     return "; ".join([f"{current.mode or 'starting'}, holder {current.holder}", *notes])

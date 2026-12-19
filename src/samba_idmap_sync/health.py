@@ -2,10 +2,30 @@
 
 from __future__ import annotations
 
+import json
 import time
+from dataclasses import asdict
 
 from samba_idmap_sync.decide import FAST_RETRY, REFERENCE
 from samba_idmap_sync.state import State
+
+
+# True while a step's last failure is more recent than its last success.
+def failing(state: State, name: str) -> bool:
+    return state.marks.get(f"{name}_error", -1.0) > state.marks.get(f"{name}_ok", -1.0)
+
+
+# The state as status prints it. The state keeps each step's last failure with its
+# reason, also after a later success; status shows under "reasons" only the steps
+# still failing, and the others under "resolved_reasons", so that an old failure
+# does not read as the current one.
+def report(state: State) -> str:
+    data = asdict(state)
+    data["reasons"] = {name: why for name, why in state.reasons.items()
+                       if failing(state, name)}
+    data["resolved_reasons"] = {name: why for name, why in state.reasons.items()
+                                if not failing(state, name)}
+    return json.dumps(data, indent=2, sort_keys=True) + "\n"
 
 
 # A time as an administrator reads it, in local time; 0 means the service never ran.
