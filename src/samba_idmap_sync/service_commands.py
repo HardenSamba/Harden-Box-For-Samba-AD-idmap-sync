@@ -19,7 +19,7 @@ def run(args: argparse.Namespace) -> int:
 # 2, printing no state, when the state file is missing or cannot be read.
 def status(args: argparse.Namespace) -> int:
     current = state.read(args.state_dir)
-    sys.stdout.write(state.dump(current))
+    sys.stdout.write(health.report(current))
     found = health.problems(current, time.time())
     for problem in found:
         print(f"problem: {problem}")

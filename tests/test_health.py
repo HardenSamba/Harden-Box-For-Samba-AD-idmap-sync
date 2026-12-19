@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import replace
 from pathlib import Path
@@ -114,3 +115,18 @@ def test_status_refuses_a_state_it_cannot_read(tmp_path: Path,
     assert cli.main(status) == 2
     assert "permission denied; run status as root" in capsys.readouterr().err
 
+
+
+# Status shows under reasons only the steps still failing: a failure followed by a
+# success moves to resolved_reasons, as on a follower whose pull failed before its
+# key was authorised and succeeded since.
+def test_resolved_reasons_are_apart() -> None:
+    denied = "cannot fetch the snapshot from dc1: Permission denied (publickey)."
+    current = State(started=START, marks={"pull_error": START + 1, "pull_ok": START + 2,
+                                        "role_error": START + 4, "role_ok": START + 3},
+                  reasons={"pull": denied, "role": "no samba"})
+    shown = json.loads(health.report(current))
+    assert shown["reasons"] == {"role": "no samba"}
+    assert shown["resolved_reasons"] == {"pull": denied}
+    assert {key: shown[key] for key in shown if key != "resolved_reasons"} == {
+        **json.loads(state.dump(current)), "reasons": {"role": "no samba"}}
