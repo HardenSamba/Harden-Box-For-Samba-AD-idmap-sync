@@ -25,21 +25,25 @@ class Directory(ldb.Ldb):  # type: ignore[misc]
     # Fills the directory.
     def __init__(self, path: Path, owner: str) -> None:
         super().__init__(str(path))
+        self.add({"dn": "@OPTIONS", "checkBaseOnSearch": "TRUE"})
+        for container in (CONFIG, f"CN=Sites,{CONFIG}", SITE.split(",", 1)[1], SITE):
+            self.add({"dn": container})
         self.add({"dn": DOMAIN, "fSMORoleOwner": settings_of(owner)})
         for name, system in CONTROLLERS.items():
             self.server(name, DOMAIN, system)
         self.server("CHILD1", f"DC=child,{DOMAIN}", None)
+        self.server("NEW1", DOMAIN, None, computer=False)
 
     # Adds a server object, its NTDS Settings object, which holds the given domain,
     # and, in this domain, its computer object.
-    def server(self, name: str, domain: str, system: str | None) -> None:
-        computer = f"CN={name},OU=Domain Controllers,{domain}"
+    def server(self, name: str, domain: str, system: str | None, computer: bool = True) -> None:
+        dn = f"CN={name},OU=Domain Controllers,{domain}"
         self.add({"dn": f"CN={name},{SITE}", "dNSHostName": f"{name.lower()}.example.com",
-                  "serverReference": computer})
+                  "serverReference": dn})
         self.add({"dn": settings_of(name), "objectClass": "nTDSDSA",
                   "msDS-hasMasterNCs": [domain, CONFIG]})
-        if domain == DOMAIN:
-            self.add({"dn": computer, **({"operatingSystem": system} if system else {})})
+        if domain == DOMAIN and computer:
+            self.add({"dn": dn, **({"operatingSystem": system} if system else {})})
 
     # The domain's DN.
     def domain_dn(self) -> Any:
@@ -90,11 +94,13 @@ def observe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, owner: str,
     return role.observe(Options(options))
 
 
-# Only this domain's controllers are listed, each with whether it runs Windows.
+# Only this domain's controllers are listed, each with whether it runs Windows; one
+# whose computer object has not replicated yet counts as not Windows.
 def test_controllers(tmp_path: Path) -> None:
     found = role.controllers(Directory(tmp_path / "sam.ldb", "DC1"))
     assert found == {"dc1.example.com": reference.Controller("dc1.example.com", False),
                      "dc3.example.com": reference.Controller("dc3.example.com", False),
+                     "new1.example.com": reference.Controller("new1.example.com", False),
                      "win1.example.com": reference.Controller("win1.example.com", True)}
 
 
@@ -129,4 +135,4 @@ def test_named_controller_of_another_domain(tmp_path: Path,
     assert seen.holder == "dc1.example.com"
     assert seen.settings.problems == (
         "idmap sync:reference = dc9 names no domain controller of this domain (they are: "
-        "dc1.example.com, dc3.example.com, win1.example.com)",)
+        "dc1.example.com, dc3.example.com, new1.example.com, win1.example.com)",)

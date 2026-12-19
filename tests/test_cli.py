@@ -166,8 +166,10 @@ def test_failed_handover_is_named(tmp_path: Path, options: list[str],
     assert "handover from dc2 failed: connection refused" in capsys.readouterr().err
 
 
-# A previous holder that still serves a reference snapshot still takes itself for
-# the reference: the promotion is refused with a reason the window never gives up.
+# When a named reference is involved, a previous holder that still serves a
+# reference snapshot still takes itself for the reference: the promotion is refused
+# with a reason the window never gives up. Within the PDC emulator role, the same
+# snapshot is the handover of a holder that has not noticed the change yet.
 def test_two_references_are_refused(tmp_path: Path, options: list[str],
                                     monkeypatch: pytest.MonkeyPatch,
                                     capsys: pytest.CaptureFixture[str]) -> None:
@@ -175,10 +177,11 @@ def test_two_references_are_refused(tmp_path: Path, options: list[str],
     monkeypatch.setattr(role, "observe", lambda lp: seen("dc1"))
     monkeypatch.setattr(transport, "fetch", lambda host, port, directory: snapshot.dump(
         reference(both(1100, 3000002))))
-    assert cli.main([*options, "promote", "--from", "dc2"]) == 2
+    assert cli.main([*options, "promote", "--from", "dc2", "--refuse-reference"]) == 2
     said = capsys.readouterr().err
     assert "dc2 still takes itself for the reference" in said
     assert decide.HANDOVER_FAILED not in said
+    assert cli.main([*options, "promote", "--from", "dc2"]) == 0
 
 
 # apply writes while holding the lock, and verify never takes it.

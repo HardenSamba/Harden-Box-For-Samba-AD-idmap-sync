@@ -154,10 +154,12 @@ every controller. Two kinds of disagreement are caught:
 
 - a follower that names a controller which does not take itself for the
   reference is refused a reference snapshot, and says so;
-- a promotion whose handover comes back as a reference snapshot, not a handover
-  one, means the previous reference still takes itself for the reference: the
-  promotion fails, and is never given up by the handover window (5.2), until the
-  options agree. A named reference also asks the Samba PDC emulator holder at
+- when a named reference is involved before or after the change, a promotion
+  whose handover comes back as a reference snapshot, not a handover one, means
+  the previous reference still takes itself for the reference: the promotion
+  fails, and is not given up by the handover window (5.2), until the options
+  agree and the previous reference has read them, or until `skip-handover`.
+  Within the PDC emulator role the same snapshot is accepted (5.2). A named reference also asks the Samba PDC emulator holder at
   each check, and fails when it serves a reference snapshot; a holder that
   cannot be reached proves nothing.
 
@@ -210,10 +212,13 @@ The service acts on what it reads:
   not promoted at. In one transaction:
   1. *Handover.* The previous holder's reference-range entries are pulled and
      merged as in a pass (5.3, steps 3 and 4). This picks up what the previous
-     holder allocated since this controller's last pull. Any snapshot the
-     previous holder serves is accepted, `reference` or `handover` (5.5): a
-     previous holder that has not noticed the change yet still answers
-     `reference`, with the same content. When the handover itself fails, it is
+     holder allocated since this controller's last pull. While the reference
+     comes from the PDC emulator role before and after the change, any snapshot
+     the previous holder serves is accepted, `reference` or `handover` (5.5): a
+     previous holder that has not noticed the change yet, such as one whose
+     directory a seizure has not reached, still answers `reference`, with the
+     same content. When a named reference is involved, a `reference` answer is
+     refused instead (5.1). When the handover itself fails, it is
      retried at every role check; once 2 minutes have passed since the change
      was first seen, the promotion goes ahead without it, and the service reports
      a warning naming the previous holder and the reason. A promotion that fails

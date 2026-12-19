@@ -45,6 +45,8 @@ def add_detailed(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
     pull.add_argument("--from", dest="source", required=True, help="the holder's host name")
     promote = commands.add_parser("promote", help="promote this controller (run by the service)")
     promote.add_argument("--from", dest="source", help="the previous holder, for the handover")
+    promote.add_argument("--refuse-reference", action="store_true",
+                         help="refuse a handover the previous holder serves as the reference")
     promote.add_argument("--adopt", action="store_true",
                          help="keep a database already in the reference layout as it is")
     promote.add_argument("--version", type=int, help="the role version decided on")
