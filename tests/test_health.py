@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import replace
+from pathlib import Path
 
-from samba_idmap_sync import decide, health
+import pytest
+
+from samba_idmap_sync import cli, decide, health, state
 from samba_idmap_sync.state import State
 
 START = 1000.0
@@ -90,4 +94,23 @@ def test_pass_before_the_change_does_not_count() -> None:
 # Times read as local dates; a service that never ran says so, with no empty reason.
 def test_readable_times() -> None:
     assert health.when(0.0) == "never"
-    assert health.problems(State(), 1000.0) == ["the role has not been read since never"]
+    assert health.problems(State(), 1000.0) == ["the role has never been read"]
+
+
+# Status never shows a state it could not read as a fresh one: a missing,
+# unreadable or damaged file exits 2 with its reason and prints no state.
+def test_status_refuses_a_state_it_cannot_read(tmp_path: Path,
+                                               capsys: pytest.CaptureFixture[str]) -> None:
+    status = ["--state-dir", str(tmp_path), "status"]
+    assert cli.main(status) == 2
+    assert "the service has not run" in capsys.readouterr().err
+    (tmp_path / state.NAME).write_text("{", encoding="utf-8")
+    assert cli.main(status) == 2
+    assert capsys.readouterr().out == ""
+    (tmp_path / state.NAME).write_text(state.dump(State(started=START)), encoding="utf-8")
+    (tmp_path / state.NAME).chmod(0)
+    if os.access(tmp_path / state.NAME, os.R_OK):
+        pytest.skip("running as root, which reads any file")
+    assert cli.main(status) == 2
+    assert "permission denied; run status as root" in capsys.readouterr().err
+

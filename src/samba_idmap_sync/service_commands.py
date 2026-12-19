@@ -15,9 +15,10 @@ def run(args: argparse.Namespace) -> int:
     return service.run(context.child_options(args), args.state_dir)
 
 
-# Prints the service's state and every problem; exits 1 when there is one.
+# Prints the service's state and every problem; exits 1 when there is one, and
+# 2, printing no state, when the state file is missing or cannot be read.
 def status(args: argparse.Namespace) -> int:
-    current = state.load(args.state_dir)
+    current = state.read(args.state_dir)
     sys.stdout.write(state.dump(current))
     found = health.problems(current, time.time())
     for problem in found:

@@ -12,7 +12,7 @@ LOCK = Path("/run/samba-idmap-sync.lock")
 SOCKET = Path("/run/samba-idmap-sync/serve.sock")
 SIMPLE = {
     "run": "run the service loop (samba-idmap-sync.service)",
-    "status": "print the service's state; exit 1 when something is wrong",
+    "status": "print the service's state (as root); exit 1 when something is wrong",
     "role": "print what the local directory says about the PDC emulator role",
     "serve": "print this controller's snapshot (run by the serve socket)",
     "relay": "copy the local serve socket's answer to standard output (forced SSH command)",

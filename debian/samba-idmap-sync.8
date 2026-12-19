@@ -38,7 +38,8 @@ account, whose only command is
 Run the service loop (samba-idmap-sync.service).
 .TP
 .B status
-Print the service's state; exit 1 when something is wrong.
+Print the service's state; exit 1 when something is wrong, and 2 when the
+state is missing or cannot be read (run it as root).
 .TP
 .B role
 Print what the local directory says about the PDC emulator role.

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from samba_idmap_sync import durable
+from samba_idmap_sync.errors import SyncError
 
 NAME = "state.json"
 
@@ -50,6 +51,24 @@ def load(state_dir: Path) -> State:
         return State(**data)
     except (OSError, ValueError, TypeError):
         return State()
+
+
+# The state read from the file for status, which must not pass a state it cannot
+# read for a fresh one: a missing file means the service never ran here, and an
+# unreadable one is named with its reason, permission included.
+def read(state_dir: Path) -> State:
+    path = state_dir / NAME
+    try:
+        data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        return State(**data)
+    except FileNotFoundError:
+        raise SyncError(f"no state in {path}: the service has not run on this "
+                        "controller") from None
+    except PermissionError:
+        raise SyncError(f"cannot read {path}: permission denied; run status as "
+                        "root") from None
+    except (OSError, ValueError, TypeError) as failure:
+        raise SyncError(f"cannot read {path}: {failure}") from None
 
 
 # Writes the state so that a crash leaves either the old file or the new one.
