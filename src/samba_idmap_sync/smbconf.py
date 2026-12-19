@@ -8,8 +8,7 @@ import re
 from samba_idmap_sync import settings
 from samba_idmap_sync.errors import SyncError
 
-GLOBAL = re.compile(r"^\s*\[\s*global\s*\]\s*$", re.IGNORECASE)
-SECTION = re.compile(r"^\s*\[.*\]\s*$")
+GLOBAL = re.compile(r"^\s*\[\s*global\s*\]", re.IGNORECASE)
 COMMENTED_REFERENCE = re.compile(r"^\s*[#;]\s*idmap\s*sync\s*:\s*reference\s*=", re.IGNORECASE)
 HEADER = "\t# samba-idmap-sync: options added on installation (man samba-idmap-sync)"
 REFERENCE_HINT = "\t# idmap sync:reference = <DNS name of a Samba domain controller>"
@@ -29,23 +28,25 @@ def has_reference_hint(text: str) -> bool:
     return any(COMMENTED_REFERENCE.match(line) for line in text.splitlines())
 
 
-# The lines to add: the options given, and the commented reference line when the
-# reference is neither set nor already hinted at.
+# The lines to add: the options given and, with them, the commented reference line
+# when asked. Nothing at all when no option is missing, so that a file with every
+# option is never written again.
 def additions(missing: list[tuple[str, str]], hint: bool) -> list[str]:
-    lines = [f"\t{name} = {value}" for name, value in missing]
-    lines += [REFERENCE_HINT] if hint else []
-    return [HEADER, *lines] if lines else []
+    if not missing:
+        return []
+    return [HEADER, *(f"\t{name} = {value}" for name, value in missing),
+            *([REFERENCE_HINT] if hint else [])]
 
 
-# The text with the lines added at the end of [global], after its last non-blank
-# line, so that nothing set in [global] or in another section moves.
+# The text with the lines added right after the first [global] header, which no
+# line continues, and before any include: nothing already in the file moves into
+# another section or onto another value. The file's own line ending is kept.
 def insert(text: str, lines: list[str]) -> str:
-    rows = text.splitlines()
+    ending = "\r\n" if "\r\n" in text else "\n"
+    rows = text.splitlines(keepends=True)
     start = next((index for index, row in enumerate(rows) if GLOBAL.match(row)), None)
     if start is None:
         raise SyncError("smb.conf has no [global] section")
-    end = next((index for index in range(start + 1, len(rows)) if SECTION.match(rows[index])),
-               len(rows))
-    while end > start + 1 and not rows[end - 1].strip():
-        end -= 1
-    return "\n".join(rows[:end] + lines + rows[end:]) + "\n"
+    header = rows[start] if rows[start].endswith(("\n", "\r")) else rows[start] + ending
+    added = "".join(line + ending for line in lines)
+    return "".join(rows[:start]) + header + added + "".join(rows[start + 1:])

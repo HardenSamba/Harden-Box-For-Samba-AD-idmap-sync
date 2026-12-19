@@ -1,6 +1,7 @@
 #!/bin/sh
 # Creates this controller's SSH key and known_hosts, and adds the module's
-# missing options to smb.conf, keeping every value already set (design 5.8). On
+# missing options to a domain controller's smb.conf, keeping every value already
+# set (design 5.8). On
 # a first installation the units are left disabled (contract 4.2). After an
 # upgrade, systemd reloads the unit files and the units preinst stopped are
 # started again.

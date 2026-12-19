@@ -3,12 +3,14 @@ Samba controller smb.conf names (design 5.1)."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from samba_idmap_sync import fsmometa, reference, settings
 from samba_idmap_sync.errors import SyncError
 from samba_idmap_sync.observation import Observation
 from samba_idmap_sync.reference import Controller
+from samba_idmap_sync.settings import Settings
 
 
 # Two DNs compared as the directory compares them: case and spaces after commas aside.
@@ -28,37 +30,41 @@ def host_of(samdb: Any, settings_dn: str) -> str:
     return str(found[0]["dNSHostName"][0]).lower()
 
 
-# Every domain controller of the forest's configuration partition that has an
-# NTDS Settings object, by DNS host name, with whether its computer object says it
-# runs Windows.
+# True when an NTDS Settings object holds a writable or read-only copy of the
+# given domain, as its msDS-hasMasterNCs, hasMasterNCs or msDS-hasDomainNCs say.
+def hosts_domain(entry: Any, domain: str) -> bool:
+    return any(same_dn(str(value), domain)
+               for name in ("msDS-hasMasterNCs", "hasMasterNCs", "msDS-hasDomainNCs")
+               for value in (entry[name] if name in entry else ()))
+
+
+# Every domain controller of this domain, by DNS host name, with whether its
+# computer object says it runs Windows. The configuration partition lists the
+# whole forest: an NTDS Settings object that does not hold this domain belongs to
+# another domain's controller, and is left out.
 def controllers(samdb: Any) -> dict[str, Controller]:
     import ldb
 
-    found: dict[str, Controller] = {}
-    for entry in samdb.search(base=samdb.get_config_basedn(),
-                              expression="(objectClass=nTDSDSA)", attrs=[]):
+    domain, found = str(samdb.domain_dn()), {}
+    for entry in samdb.search(base=samdb.get_config_basedn(), expression="(objectClass=nTDSDSA)",
+                              attrs=["msDS-hasMasterNCs", "hasMasterNCs", "msDS-hasDomainNCs"]):
+        if not hosts_domain(entry, domain):
+            continue
         server = samdb.search(base=entry.dn.parent(), scope=ldb.SCOPE_BASE,
                               attrs=["dNSHostName", "serverReference"])
-        if not server or "dNSHostName" not in server[0]:
+        if not server or "dNSHostName" not in server[0] or "serverReference" not in server[0]:
             continue
         host = str(server[0]["dNSHostName"][0]).lower()
-        found[host] = Controller(host, runs_windows(samdb, server[0]))
+        found[host] = Controller(host, runs_windows(samdb, str(server[0]["serverReference"][0])))
     return found
 
 
-# True when the computer object a server object refers to says it runs Windows;
-# False when it cannot be read, as for a controller of another domain.
-def runs_windows(samdb: Any, server: Any) -> bool:
+# True when a computer object of this domain says it runs Windows.
+def runs_windows(samdb: Any, computer: str) -> bool:
     import ldb
 
-    if "serverReference" not in server:
-        return False
-    try:
-        computer = samdb.search(base=str(server["serverReference"][0]), scope=ldb.SCOPE_BASE,
-                                attrs=["operatingSystem"])
-    except ldb.LdbError:
-        return False
-    found = computer[0].get("operatingSystem") if computer else None
+    shown = samdb.search(base=computer, scope=ldb.SCOPE_BASE, attrs=["operatingSystem"])
+    found = shown[0].get("operatingSystem") if shown else None
     return reference.runs_windows(None if found is None else str(found[0]))
 
 
@@ -82,6 +88,16 @@ def last_change(samdb: Any, domain: Any, known: dict[str, Controller]) -> tuple[
     return version, host
 
 
+# The reference chosen, and the settings with what is wrong with a named
+# controller that was not needed added to their problems.
+def chosen_with(holder: Controller, known: dict[str, Controller],
+                given: Settings) -> tuple[reference.Choice, Settings]:
+    chosen = reference.choose(holder, known, given)
+    if chosen.problem is None:
+        return chosen, given
+    return chosen, replace(given, problems=(*given.problems, chosen.problem))
+
+
 # Reads the role owner recorded on the domain object, the metadata of its last
 # change, the domain controllers, smb.conf and this controller's identity (the
 # domain SID and its NTDS Settings GUID), and chooses the reference. A reference
@@ -96,15 +112,15 @@ def observe(lp: Any) -> Observation:
     if not found or "fSMORoleOwner" not in found[0]:
         raise SyncError("the domain object has no fSMORoleOwner")
     owner, mine = str(found[0]["fSMORoleOwner"][0]), str(samdb.get_dsServiceName())
-    known, given = controllers(samdb), settings.read(lp)
-    holder, self_host = host_of(samdb, owner), host_of(samdb, mine)
-    chosen = reference.choose(known.get(holder, Controller(holder, False)), known, given)
+    known, holder, self_host = controllers(samdb), host_of(samdb, owner), host_of(samdb, mine)
+    found_holder = known.get(holder, Controller(holder, False))
+    chosen, given = chosen_with(found_holder, known, settings.read(lp))
     identity = f"{samdb.get_domain_sid()}/{samdb.get_ntds_GUID()}"
     if chosen.source == reference.SETTING:
         return Observation(chosen.host == self_host, chosen.host,
                            reference.named_version(chosen.host), None, self_host, identity,
-                           given, chosen.source, holder)
+                           given, chosen.source, holder, found_holder.windows)
     version, origin_host = last_change(samdb, found[0], known)
     return Observation(same_dn(owner, mine), holder, version, origin_host, self_host,
-                       identity, given, chosen.source, holder)
+                       identity, given, chosen.source, holder, found_holder.windows)
 

@@ -79,6 +79,9 @@ def test_unreadable_role(monkeypatch: pytest.MonkeyPatch,
     recovered = replace(current, marks={**current.marks, "role_ok": later})
     service.check_role(recovered, [], False)
     assert capsys.readouterr().out == "role: no sam.ldb\n"
+    restarted = replace(current, started=current.marks["role_error"] + 1)
+    service.check_role(restarted, [], False)
+    assert capsys.readouterr().out == "role: no sam.ldb\n"
 
 
 # The relay copies what the serve socket answers to standard output.

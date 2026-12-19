@@ -22,7 +22,9 @@ def check_role(current: State, options: list[str], skip: bool) -> tuple[
     ok, out, why = children.run(children.program(options, ["role"]), children.ROLE_LIMIT)
     now = time.time()
     if not ok:
-        if why != current.reasons.get("role") or not health.failing(current, "role"):
+        logged = why == current.reasons.get("role") and health.failing(current, "role") \
+            and current.marks.get("role_error", 0.0) >= current.started
+        if not logged:
             print(f"role: {why}", flush=True)
         failed = replace(current, marks={**current.marks, "role_error": now},
                          reasons={**current.reasons, "role": why})

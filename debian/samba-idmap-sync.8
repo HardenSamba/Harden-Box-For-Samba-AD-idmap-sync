@@ -62,13 +62,16 @@ Print what a pass from a snapshot file would write, and write nothing.
 Run one pass from a snapshot file.
 .TP
 .BI "configure " "\fR[\fP\-\-smb\-conf \fIfile\fP\fR]\fP"
-Add the module's missing options to smb.conf, with their defaults, and keep
-every value already set. The previous file is kept as
+Add the module's missing options to a domain controller's smb.conf, with their
+defaults, and keep every value already set. A file whose server role is not
+active directory domain controller is left as it is. The file as it was before
+the first change is kept as
 .IR /var/lib/samba-idmap-sync/smb.conf.before-configure .
 .TP
 .B check
-Succeed when this controller holds the role and its database is in the
-reference layout.
+Succeed when this controller is the reference and its database is in the
+reference layout; a named reference also fails when the Samba PDC emulator
+holder serves a reference snapshot too.
 .TP
 .B skip-handover
 Make the pending promotion go ahead without the handover; then run
@@ -121,7 +124,9 @@ the controller
 .B idmap sync:reference
 names is the reference.
 .PP
-Every controller must carry the same two reference options. The options are
+Every controller must carry the same two reference options: a promotion whose
+previous reference still serves as the reference fails until they agree.
+Change them only while the service runs on every controller. The options are
 read again at every role check; neither the service nor samba-ad-dc needs a
 restart. On installation the package runs
 .BR "samba-idmap-sync configure" ,

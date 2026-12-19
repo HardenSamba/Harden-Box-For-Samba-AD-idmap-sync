@@ -22,11 +22,13 @@ class Controller:
     windows: bool
 
 
-# The reference chosen, and where the choice came from: PDC or SETTING.
+# The reference chosen, where the choice came from (PDC or SETTING), and what is
+# wrong with a named controller that was not needed this time.
 @dataclass(frozen=True)
 class Choice:
     host: str
     source: str
+    problem: str | None = None
 
 
 # True when a computer object's operatingSystem names Windows. Samba writes
@@ -51,7 +53,9 @@ def validated(name: str, controllers: dict[str, Controller]) -> str:
 
 # The reference: the named controller when the settings give it priority, or when
 # the PDC emulator holder runs Windows; the holder otherwise. A Windows holder with
-# no controller named is a failure: there is no reference to follow.
+# no controller named is a failure: there is no reference to follow. A named
+# controller is checked even when the holder wins, so that a wrong name is
+# reported before the day it is needed.
 def choose(holder: Controller, controllers: dict[str, Controller], given: Settings) -> Choice:
     named = given.reference
     if named is not None and (given.priority == REFERENCE_FIRST or holder.windows):
@@ -59,6 +63,11 @@ def choose(holder: Controller, controllers: dict[str, Controller], given: Settin
     if holder.windows:
         raise SyncError(f"the PDC emulator holder {holder.host} is a Windows controller, "
                         f"which has no idmap.ldb; name a Samba controller in {REFERENCE}")
+    try:
+        if named is not None:
+            validated(named, controllers)
+    except SyncError as wrong:
+        return Choice(holder.host, PDC, str(wrong))
     return Choice(holder.host, PDC)
 
 

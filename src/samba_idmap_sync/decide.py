@@ -13,14 +13,25 @@ FAST_RETRY = 600
 FOLLOWER = "follower"
 REFERENCE = "reference"
 HANDOVER_FAILED = "handover from"
+PDC_SOURCE = "pdc"
 
 
 # True when a new role version only moved where the reference comes from: this
 # controller was the reference at the last check and still is, through the PDC
 # emulator role instead of smb.conf or the other way round. Its database is kept.
 def kept(state: State, obs: Observation, changed: bool) -> bool:
-    return changed and obs.holds and state.holds is True and obs.holder == state.holder \
-        and state.source not in (None, obs.source)
+    promoted = state.mode == REFERENCE and state.promoted_version == state.seen_version
+    return changed and promoted and obs.holds and state.holds is True and \
+        obs.holder == state.holder and (state.source or PDC_SOURCE) != obs.source
+
+
+# The controller to take a handover from on a role change: the originator of the
+# last change of fSMORoleOwner while the reference stays with the PDC emulator
+# role, or else the last other reference seen; never this controller.
+def previous(state: State, obs: Observation) -> str | None:
+    within_role = obs.source == PDC_SOURCE and (state.source or PDC_SOURCE) == PDC_SOURCE
+    origin = obs.originator if within_role else None
+    return origin if origin not in (None, obs.self_host) else state.last_holder
 
 
 # The state after a successful role check. A new role version is a role change:
@@ -32,9 +43,7 @@ def observed(state: State, obs: Observation, now: float) -> State:
         state = State(identity=obs.identity, started=state.started)
     changed = obs.version != state.seen_version
     keep = kept(state, obs, changed)
-    origin = obs.originator if obs.originator not in (None, obs.self_host) else state.last_holder
-    if keep:
-        origin = None
+    origin = None if keep else previous(state, obs)
     return replace(
         state, seen_version=obs.version, holder=obs.holder, holds=obs.holds,
         interval_minutes=obs.settings.interval_minutes,

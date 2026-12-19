@@ -28,9 +28,9 @@ if find /etc/systemd/system -name 'samba-idmap-sync*' | grep -q .; then
     fail "a unit was enabled: $(find /etc/systemd/system -name 'samba-idmap-sync*')"
 fi
 [ -f /usr/share/man/man8/samba-idmap-sync.8.gz ] || fail "man page"
-# python3-samba brings Debian's smb.conf: the module's options are added to it.
-[ -f /etc/samba/smb.conf ] || fail "no smb.conf to add the options to"
-grep -q '^[[:space:]]*idmap sync:reference priority = pdc$' /etc/samba/smb.conf \
-    || fail "smb.conf options: $(grep -i 'idmap sync' /etc/samba/smb.conf)"
-[ -f /var/lib/samba-idmap-sync/smb.conf.before-configure ] || fail "smb.conf copy"
+# Debian's default smb.conf is no domain controller's: it is left as it is.
+[ -f /etc/samba/smb.conf ] || fail "no smb.conf"
+if grep -qi 'idmap sync' /etc/samba/smb.conf; then
+    fail "options added to a smb.conf that is no domain controller's"
+fi
 echo "installation OK"
