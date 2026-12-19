@@ -59,11 +59,15 @@ def controllers(samdb: Any) -> dict[str, Controller]:
     return found
 
 
-# True when a computer object of this domain says it runs Windows.
+# True when a computer object of this domain says it runs Windows; False when it
+# is not there yet, as before replication brings it after the server object.
 def runs_windows(samdb: Any, computer: str) -> bool:
     import ldb
 
-    shown = samdb.search(base=computer, scope=ldb.SCOPE_BASE, attrs=["operatingSystem"])
+    try:
+        shown = samdb.search(base=computer, scope=ldb.SCOPE_BASE, attrs=["operatingSystem"])
+    except ldb.LdbError:
+        return False
     found = shown[0].get("operatingSystem") if shown else None
     return reference.runs_windows(None if found is None else str(found[0]))
 

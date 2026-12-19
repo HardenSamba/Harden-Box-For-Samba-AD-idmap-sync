@@ -24,10 +24,12 @@ def show_role(lp: Any, args: argparse.Namespace) -> int:
 
 
 # The previous holder's snapshot. Its failure is told apart from any other, since
-# only a failed handover lets the service give it up (design 5.2). A previous
-# holder that still serves a reference snapshot still takes itself for the
-# reference: taking over then would make two references, so the promotion is
-# refused, and never given up, until the two agree (design 5.1).
+# only a failed handover lets the service give it up (design 5.2). When a named
+# reference is involved, a previous holder that still serves a reference snapshot
+# still takes itself for the reference: taking over then would make two
+# references, so the promotion is refused, and not given up by the window, until
+# the two agree (design 5.1). Within the PDC emulator role, such a holder has only
+# not noticed the change yet, and its snapshot is the handover.
 def handover(args: argparse.Namespace, seen: Observation) -> snapshot.Snapshot | None:
     if not args.source:
         return None
@@ -35,8 +37,10 @@ def handover(args: argparse.Namespace, seen: Observation) -> snapshot.Snapshot |
         given = context.fetch(args.source, seen.settings, args)
     except Exception as failure:
         raise SyncError(f"{decide.HANDOVER_FAILED} {args.source} failed: {failure}") from failure
-    if given.source == snapshot.REFERENCE:
-        raise SyncError(f"{args.source} still takes itself for the reference: {AGREE}")
+    if args.refuse_reference and given.source == snapshot.REFERENCE:
+        raise SyncError(f"{args.source} still takes itself for the reference: {AGREE}, "
+                        "and every controller must have read them (role check); "
+                        "samba-idmap-sync skip-handover ends the wait")
     return given
 
 

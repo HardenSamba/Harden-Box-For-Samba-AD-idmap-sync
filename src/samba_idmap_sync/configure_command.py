@@ -47,18 +47,21 @@ def backup_path(state_dir: Path) -> Path:
     return first if not first.exists() else state_dir / f"{BACKUP}.{time.strftime('%Y%m%d%H%M%S')}"
 
 
-# Writes the candidate beside the file, with its owner and mode, and returns it.
+# Writes the candidate beside the file, with its owner and mode, and returns it;
+# a candidate that cannot be written whole is removed.
 def candidate(target: Path, data: bytes) -> Path:
     partial = target.with_name(f"{target.name}.samba-idmap-sync.partial")
     partial.unlink(missing_ok=True)
     status = target.stat()
     descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, status.st_mode & 0o7777)
     try:
-        os.fchown(descriptor, status.st_uid, status.st_gid)
-        os.fchmod(descriptor, status.st_mode & 0o7777)
-        os.write(descriptor, data)
-    finally:
-        os.close(descriptor)
+        with os.fdopen(descriptor, "wb") as stream:
+            os.fchown(stream.fileno(), status.st_uid, status.st_gid)
+            os.fchmod(stream.fileno(), status.st_mode & 0o7777)
+            stream.write(data)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
     return partial
 
 
@@ -74,10 +77,10 @@ def publish(target: Path, partial: Path, missing: list[tuple[str, str]],
         state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         backup = backup_path(state_dir)
         shutil.copy2(target, backup)
+        durable.publish(partial, target)
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
-    durable.publish(partial, target)
     return backup
 
 

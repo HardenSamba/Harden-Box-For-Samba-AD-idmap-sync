@@ -182,7 +182,7 @@ def test_named_reference_moves() -> None:
     state, _ = turn(FRESH, "dc2", START)
     named = reference.named_version("dc1")
     state, action = decide.step(state, seen("dc1", named, None, reference.SETTING), START + 30)
-    assert action == promote(named, "--from", "dc2")
+    assert action == promote(named, "--from", "dc2", "--refuse-reference")
     follower, _ = turn(FRESH, "dc2", START)
     moved = reference.named_version("dc3")
     assert decide.step(follower, seen("dc3", moved, None, reference.SETTING), START + 30)[1] == \
@@ -197,7 +197,7 @@ def test_back_from_a_named_reference_hands_over_from_it() -> None:
     state, _ = turn(state, "dc3", START + 30, version=named, why="", ok=True)
     state = replace(state, source=reference.SETTING)
     _, action = decide.step(state, seen("dc1", 1, "dc2"), START + 60)
-    assert action == promote(1, "--from", "dc3")
+    assert action == promote(1, "--from", "dc3", "--refuse-reference")
 
 
 # A source change while a promotion is still pending keeps its handover.
@@ -206,4 +206,5 @@ def test_source_change_during_a_pending_handover() -> None:
     state, _ = turn(state, "dc1", START + 30, ok=False, version=2, originator="dc2", why=LOST)
     named = reference.named_version("dc1")
     state, action = decide.step(state, seen("dc1", named, None, reference.SETTING), START + 60)
-    assert action == promote(named, "--from", "dc2") and not state.adopt_due
+    assert action == promote(named, "--from", "dc2", "--refuse-reference")
+    assert not state.adopt_due

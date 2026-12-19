@@ -83,3 +83,20 @@ def test_not_a_domain_controller(tmp_path: Path, capsys: pytest.CaptureFixture[s
     assert configure(tmp_path, conf) == 0
     assert conf.read_text(encoding="utf-8") == "[global]\n\tserver role = standalone server\n"
     assert "not an Active Directory domain controller" in capsys.readouterr().out
+
+
+# A candidate that cannot be written is removed, and the file is left as it was.
+def test_failed_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("samba")
+    monkeypatch.setattr(configure_command, "local_ssh_port", lambda: 22)
+    conf = tmp_path / "smb.conf"
+    conf.write_text(BEFORE, encoding="utf-8")
+
+    # Fails as a full disk does.
+    def full(descriptor: int, mode: int) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "fchmod", full)
+    assert configure(tmp_path, conf) == 2
+    assert conf.read_text(encoding="utf-8") == BEFORE
+    assert sorted(os.listdir(tmp_path)) == ["smb.conf"]

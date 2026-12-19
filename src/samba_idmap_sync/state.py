@@ -39,6 +39,7 @@ class State:
     warning: str | None = None
     source: str | None = None
     adopt_due: bool = False
+    handover_named: bool = False
 
 
 # The state as written to the file.

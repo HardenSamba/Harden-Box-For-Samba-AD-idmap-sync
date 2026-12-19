@@ -29,9 +29,15 @@ def kept(state: State, obs: Observation, changed: bool) -> bool:
 # last change of fSMORoleOwner while the reference stays with the PDC emulator
 # role, or else the last other reference seen; never this controller.
 def previous(state: State, obs: Observation) -> str | None:
-    within_role = obs.source == PDC_SOURCE and (state.source or PDC_SOURCE) == PDC_SOURCE
-    origin = obs.originator if within_role else None
+    origin = obs.originator if within_role(state, obs) else None
     return origin if origin not in (None, obs.self_host) else state.last_holder
+
+
+# True when the reference comes from the PDC emulator role both before and after a
+# change: no named reference is involved, so a previous holder answering as the
+# reference has only not noticed the change yet.
+def within_role(state: State, obs: Observation) -> bool:
+    return obs.source == PDC_SOURCE and (state.source or PDC_SOURCE) == PDC_SOURCE
 
 
 # The state after a successful role check. A new role version is a role change:
@@ -55,6 +61,7 @@ def observed(state: State, obs: Observation, now: float) -> State:
         change_seen=now if changed else state.change_seen,
         pass_due=state.pass_due or changed or obs.holder != state.holder,
         source=obs.source, adopt_due=keep if changed else state.adopt_due,
+        handover_named=not within_role(state, obs) if changed else state.handover_named,
         marks={**state.marks, "role_ok": now})
 
 
@@ -76,7 +83,10 @@ def holder_action(state: State, obs: Observation, now: float, skip: bool) -> Act
         due = state.check_due or now >= last + state.interval_minutes * 60
         return Action(CHECK) if due else None
     late = handover_late(state, now, skip)
-    source = () if state.handover_from is None or late else ("--from", state.handover_from)
+    source: tuple[str, ...] = () if state.handover_from is None or late else (
+        "--from", state.handover_from)
+    if source and state.handover_named:
+        source += ("--refuse-reference",)
     first = state.mode is None and state.promoted_version is None
     adopt = ("--adopt",) if first or state.adopt_due else ()
     return Action(PROMOTE, source + adopt + ("--version", str(obs.version)), obs.version)
