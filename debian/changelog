@@ -1,3 +1,12 @@
+samba-idmap-sync (0.2.2) unstable; urgency=medium
+
+  * status prints under "reasons" only the steps still failing, and a
+    failure followed by a success under "resolved_reasons": an old
+    failure, such as a pull refused before the key was authorised, no
+    longer reads as the current one. The state file is unchanged.
+
+ -- HardenSamba <hardensamba@users.noreply.github.com>  Sat, 19 Dec 2026 11:11:34 +0100
+
 samba-idmap-sync (0.2.1) unstable; urgency=medium
 
   * status exits 2 with the reason, and prints no state, when the state
