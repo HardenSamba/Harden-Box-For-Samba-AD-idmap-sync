@@ -10,7 +10,7 @@ name: release
 # a release - from the workflow at the release's tag, or by hand for a release
 # made before this workflow existed:
 #
-#   gh workflow run release.yml --repo HardenSamba/samba-idmap-sync --ref main -f tag=v0.2.1
+#   gh workflow run release.yml --repo HardenSamba/Harden-Box-For-Samba-AD-idmap-sync --ref main -f tag=v0.2.1
 #
 # The signing key is a secret of the release environment, which serves version
 # tags and main only and waits for the owner's approval, so a writer of the

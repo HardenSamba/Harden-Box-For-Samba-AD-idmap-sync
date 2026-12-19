@@ -1,6 +1,6 @@
 [Unit]
 Description=Serve this controller's idmap.ldb snapshot to the other controllers
-Documentation=https://github.com/HardenSamba/samba-idmap-sync
+Documentation=https://github.com/HardenSamba/Harden-Box-For-Samba-AD-idmap-sync
 
 [Socket]
 ListenStream=/run/samba-idmap-sync/serve.sock

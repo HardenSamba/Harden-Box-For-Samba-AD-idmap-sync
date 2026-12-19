@@ -11,7 +11,7 @@ Debian system; it must never require the HardenSamba image.
 
 ## 2. Read first
 
-1. The [module contract](https://github.com/HardenSamba/hardensamba-modulekit)
+1. The [module contract](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-Sysvol-Replication/blob/38518f4332f589700ff21bf0a2b7d97b769e7557/CONTRACT.md)
    is normative. Everything below only restates parts of it.
 2. `MODULE.yaml` declares what this module needs and what it touches. Anything
    not declared there must not be written.

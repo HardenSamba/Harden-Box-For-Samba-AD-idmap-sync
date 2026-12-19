@@ -121,7 +121,7 @@ As root, fetch the key and print its fingerprint:
 
 ```sh
 apt install ca-certificates curl gpg
-curl -fsSLo /tmp/hardensamba-samba-idmap-sync.gpg https://hardensamba.github.io/samba-idmap-sync/hardensamba-samba-idmap-sync.gpg
+curl -fsSLo /tmp/hardensamba-samba-idmap-sync.gpg https://hardensamba.github.io/Harden-Box-For-Samba-AD-idmap-sync/hardensamba-samba-idmap-sync.gpg
 gpg --show-keys --with-colons /tmp/hardensamba-samba-idmap-sync.gpg | awk -F: '/^fpr:/ { print $10; exit }'
 ```
 
@@ -131,14 +131,25 @@ brings each new release:
 
 ```sh
 install -m 0644 /tmp/hardensamba-samba-idmap-sync.gpg /usr/share/keyrings/hardensamba-samba-idmap-sync.gpg
-echo "deb [signed-by=/usr/share/keyrings/hardensamba-samba-idmap-sync.gpg] https://hardensamba.github.io/samba-idmap-sync trixie main" \
+echo "deb [signed-by=/usr/share/keyrings/hardensamba-samba-idmap-sync.gpg] https://hardensamba.github.io/Harden-Box-For-Samba-AD-idmap-sync trixie main" \
   > /etc/apt/sources.list.d/samba-idmap-sync.list
 apt update
 apt install samba-idmap-sync
 ```
 
+**A controller set up before the repository was renamed** still names
+`https://hardensamba.github.io/samba-idmap-sync`, which GitHub Pages no longer
+serves, so `apt update` fails on that source. The archive and its key are the
+same; only the address moved. As root, point the existing entry at the new
+address:
+
+```sh
+sed -i 's|https://hardensamba.github.io/samba-idmap-sync|https://hardensamba.github.io/Harden-Box-For-Samba-AD-idmap-sync|' /etc/apt/sources.list.d/samba-idmap-sync.list
+apt update
+```
+
 **From a release's `.deb`**, on every domain controller, from the file attached
-to a [release](https://github.com/HardenSamba/samba-idmap-sync/releases):
+to a [release](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-idmap-sync/releases):
 
 ```sh
 apt install ./samba-idmap-sync_0.2.0_all.deb

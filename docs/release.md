@@ -2,10 +2,14 @@
 
 A release is cut by hand and tested on a controller before it is published.
 Publishing a final release puts the very package it carries into a signed APT
-archive, `https://hardensamba.github.io/samba-idmap-sync`, from which
-controllers install and upgrade with `apt` (README, "Installation"). The
-archive, its workflow and its tools are those of samba-adws, with this module's
-names.
+archive, `https://hardensamba.github.io/Harden-Box-For-Samba-AD-idmap-sync`,
+from which controllers install and upgrade with `apt` (README, "Installation").
+The archive, its workflow and its tools are those of samba-adws, with this
+module's names.
+
+GitHub Pages serves the archive under the repository's name and, unlike GitHub,
+does not follow a rename: renaming the repository moves the archive, and every
+controller must then change its APT source (README, "Installation").
 
 ## 1. Cutting a release
 
@@ -75,7 +79,7 @@ starts nothing, and no run or error shows it: 0.2.0, tagged before the workflow
 existed, is one. Publish such a release by hand, from `main`, once it is final:
 
 ```bash
-gh workflow run release.yml --repo HardenSamba/samba-idmap-sync --ref main -f tag=v<version>
+gh workflow run release.yml --repo HardenSamba/Harden-Box-For-Samba-AD-idmap-sync --ref main -f tag=v<version>
 ```
 
 Runs wait for approval one after the other, in the order they were started; a

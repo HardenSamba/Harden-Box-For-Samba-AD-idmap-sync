@@ -1,7 +1,7 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: samba-idmap-sync
 Upstream-Contact: HardenSamba <https://github.com/HardenSamba>
-Source: https://github.com/HardenSamba/samba-idmap-sync
+Source: https://github.com/HardenSamba/Harden-Box-For-Samba-AD-idmap-sync
 Comment:
  The licence of this module has not been chosen yet (README, "Licence";
  docs/design.md, section 7). This file records that as it stands rather

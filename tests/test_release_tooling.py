@@ -16,7 +16,8 @@ SCRIPTS = [
 ]
 POOL = "pool/main/s/samba-idmap-sync"
 PUBLIC_KEY = "hardensamba-samba-idmap-sync.gpg"
-ADDRESS = "https://hardensamba.github.io/samba-idmap-sync"
+REPOSITORY = "HardenSamba/Harden-Box-For-Samba-AD-idmap-sync"
+ADDRESS = "https://hardensamba.github.io/Harden-Box-For-Samba-AD-idmap-sync"
 
 
 # The text of one file of the repository.
@@ -48,6 +49,7 @@ def test_the_documented_source_is_the_published_one() -> None:
     assert f"signed-by=/usr/share/keyrings/{PUBLIC_KEY}] {ADDRESS} trixie main" in text(
         "README.md")
     assert "SUITES='trixie'\n" in text("tools/release/apt_publish.sh")
+    assert f"`{ADDRESS}`" in text("docs/release.md")
 
 
 # The archive serves final releases only, as the owner decided: the workflow
@@ -66,6 +68,9 @@ def test_the_setup_checks_what_it_needs() -> None:
     assert '[ "$VISIBILITY" = public ]' in setup
     assert 'absent "repos/$REPOSITORY/releases/latest"' in setup
     assert "2>/dev/null || true)}" not in setup
+    assert f"REPOSITORY={REPOSITORY}\n" in setup
+    assert f"REPOSITORY=${{GITHUB_REPOSITORY:-{REPOSITORY}}}\n" in text(
+        "tools/release/fetch_release_deb.sh")
 
 
 # The README gives the fingerprint of the archive's key, so a controller can
@@ -73,3 +78,16 @@ def test_the_setup_checks_what_it_needs() -> None:
 def test_the_fingerprint_is_published() -> None:
     assert "\n184F0008422B0243A01277A85F38FEA729531C76\n" in text("README.md")
     assert "not created yet" not in text("README.md")
+
+
+# The repository was renamed from samba-idmap-sync. GitHub redirects the old
+# name only until it is taken again, and GitHub Pages does not redirect at all,
+# so the tools, the packaging and the documentation name it as it is now.
+@pytest.mark.parametrize("path", [
+    "README.md", "docs/release.md", ".github/workflows/release.yml",
+    "tools/release/make_apt_signing_key.sh", "tools/release/fetch_release_deb.sh",
+    "tools/release/archive-index.html", "debian/control", "debian/copyright",
+    "systemd/samba-idmap-sync.service", "systemd/samba-idmap-sync-serve.socket",
+    "systemd/samba-idmap-sync-serve@.service"])
+def test_the_repository_is_named_as_it_is_now(path: str) -> None:
+    assert "HardenSamba/samba-idmap-sync" not in text(path)
