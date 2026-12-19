@@ -25,7 +25,7 @@ its own copy independently. The same group can be 3000017 on one controller and
 3000042 on another.
 
 A SYSVOL replicator that carries POSIX ACLs and extended attributes as they are,
-as `samba-sysvol-replication` does with `rsync --acls --xattrs`, therefore
+with `rsync --acls --xattrs` for example, therefore
 writes the source controller's xids on the destination, where they mean
 different principals. The NT descriptor arrives intact; the POSIX side is wrong.
 
@@ -96,7 +96,7 @@ Goals:
 
 Non-goals:
 
-- Copying SYSVOL files. That is the replicator's job (`samba-sysvol-replication`
+- Copying SYSVOL files. That is the replicator's job (`samba-sysvol-pull`
   or tis-sysvolsync); this module is what makes their POSIX ACLs meaningful.
 - RFC 2307 attributes, and any change to the directory or its schema.
 - Windows domain controllers, which do not use `idmap.ldb`.
@@ -352,7 +352,7 @@ transports were considered:
   ends, failed or not (`CollectMode=inactive-or-failed`). That instance runs
   `samba-idmap-sync serve` as root, with the connection as standard output, and
   prints the snapshot (JSON lines).
-- **sudo**, as `samba-sysvol-replication` does. Rejected: on a HardenBox image
+- **sudo**. Rejected: on a HardenBox image
   `secop-harden` makes `/usr/bin/sudo` mode 4750, owned by `root:sudo`, and the
   account is not in group `sudo`, so it cannot even execute it.
 - **A snapshot file inside SYSVOL**, carried by the replicator. This needs no
@@ -413,7 +413,7 @@ be a previous holder, so every controller's public key goes into every other
 controller's `authorized_keys`, and every host key into every `known_hosts`.
 Recording a host key confirms an expected fingerprint; it never accepts whatever
 answers. A later version adds `samba-idmap-sync trust <dc> --expect SHA256:...`,
-as `samba-sysvol-replication` has, and a check that every controller listed in
+and a check that every controller listed in
 the directory can be reached, so that missing trust is seen before a role
 transfer needs it. When a controller is demoted, its key is removed from every
 other controller.
@@ -424,10 +424,10 @@ The order that matters is **mappings first, files second**. `samba-idmap-sync
 sync` runs one pass at once, from the holder named in the local directory; it
 takes no host argument, so a caller cannot point it at a controller that is not
 the holder. It has to run on the controller that receives files.
-`samba-sysvol-replication` drives every transfer from the holder, so calling it
-before each `rsync` needs a channel to the peer that this module does not
-provide; that is the replicator's change to make, declared there as an optional
-dependency. Without it, a file can arrive before its mappings for at most one
+`samba-sysvol-pull` runs on the controller that receives files and calls it
+before each `rsync`. A replicator that drives every transfer from the source
+instead needs a channel to the peer that this module does not provide; that is
+the replicator's change to make. Without it, a file can arrive before its mappings for at most one
 interval, and the repair of 5.4 covers it.
 
 ### 5.7 The service
@@ -638,7 +638,7 @@ reference. The first pass is therefore the big one:
    mappings and `idmap.ldb` would no longer need to agree at all. This is closer
    to what DFS-R does, since DFS-R carries the NT descriptor. This module is
    needed as long as the replicator copies POSIX ACLs as they are, which
-   `samba-sysvol-replication` does today. The repair of 5.4 is the building
+   `samba-sysvol-pull` does today with rsync. The repair of 5.4 is the building
    block both answers share.
 2. **Files edited on a non-reference controller.** Their POSIX ACLs may carry
    provisional xids, which mean nothing on the reference when a bidirectional
@@ -676,7 +676,7 @@ Not checked yet:
   old xids until the client reconnects. How long that lasts and whether it
   matters for SYSVOL reads is still to be measured.
 - The test ran on the reference controller itself. A full pass on a
-  non-reference controller, followed by a `samba-sysvol-replication` pass and
+  non-reference controller, followed by a `samba-sysvol-pull` pass and
   `samba-tool ntacl sysvolcheck` on both sides, needs a second controller.
 - The repair on a real policy folder with a custom file ACL; the lab used a
   file outside SYSVOL.
