@@ -17,7 +17,7 @@
 
 set -eu
 
-REPOSITORY=${GITHUB_REPOSITORY:-HardenSamba/samba-idmap-sync}
+REPOSITORY=${GITHUB_REPOSITORY:-HardenSamba/Harden-Box-For-Samba-AD-idmap-sync}
 TAG=${1:?usage: fetch_release_deb.sh <tag> <directory>}
 DEST=${2:?usage: fetch_release_deb.sh <tag> <directory>}
 

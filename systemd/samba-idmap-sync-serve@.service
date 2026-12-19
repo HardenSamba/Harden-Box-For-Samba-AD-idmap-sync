@@ -1,6 +1,6 @@
 [Unit]
 Description=Serve one idmap.ldb snapshot to another controller
-Documentation=https://github.com/HardenSamba/samba-idmap-sync
+Documentation=https://github.com/HardenSamba/Harden-Box-For-Samba-AD-idmap-sync
 
 [Service]
 ExecStart=/usr/sbin/samba-idmap-sync serve

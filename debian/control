@@ -6,9 +6,9 @@ Build-Depends: debhelper-compat (= 13), dh-python, python3
 Standards-Version: 4.7.2
 Rules-Requires-Root: no
 X-Python3-Version: >= 3.11
-Homepage: https://github.com/HardenSamba/samba-idmap-sync
-Vcs-Git: https://github.com/HardenSamba/samba-idmap-sync.git
-Vcs-Browser: https://github.com/HardenSamba/samba-idmap-sync
+Homepage: https://github.com/HardenSamba/Harden-Box-For-Samba-AD-idmap-sync
+Vcs-Git: https://github.com/HardenSamba/Harden-Box-For-Samba-AD-idmap-sync.git
+Vcs-Browser: https://github.com/HardenSamba/Harden-Box-For-Samba-AD-idmap-sync
 
 Package: samba-idmap-sync
 Architecture: all

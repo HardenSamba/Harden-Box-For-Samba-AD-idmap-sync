@@ -28,7 +28,7 @@
 
 set -eu
 
-REPOSITORY=HardenSamba/samba-idmap-sync
+REPOSITORY=HardenSamba/Harden-Box-For-Samba-AD-idmap-sync
 ENVIRONMENT=release
 IDENTITY='HardenSamba samba-idmap-sync archive'
 HERE=$(cd "$(dirname "$0")" && pwd)

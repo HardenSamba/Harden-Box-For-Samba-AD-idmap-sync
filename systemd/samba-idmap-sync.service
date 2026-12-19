@@ -1,6 +1,6 @@
 [Unit]
 Description=Keep idmap.ldb aligned with the PDC emulator holder
-Documentation=https://github.com/HardenSamba/samba-idmap-sync
+Documentation=https://github.com/HardenSamba/Harden-Box-For-Samba-AD-idmap-sync
 After=samba-ad-dc.service network-online.target
 Wants=network-online.target
 PartOf=samba-ad-dc.service
