@@ -1,3 +1,14 @@
+samba-idmap-sync (0.2.1) unstable; urgency=medium
+
+  * status exits 2 with the reason, and prints no state, when the state
+    file is missing (the service never ran on this controller), cannot
+    be read (permission denied: run it as root) or is damaged. It used to
+    print an empty state, which read as a service that never started.
+  * A role never read is reported as "the role has never been read"
+    instead of "since never".
+
+ -- HardenSamba <hardensamba@users.noreply.github.com>  Sat, 19 Dec 2026 10:13:56 +0100
+
 samba-idmap-sync (0.2.0) unstable; urgency=medium
 
   * First Debian package. It installs the samba-idmap-sync command in
