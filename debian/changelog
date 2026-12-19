@@ -1,3 +1,22 @@
+samba-idmap-sync (0.3.0) unstable; urgency=medium
+
+  * The reference can be a named Samba controller: idmap sync:reference
+    names it, and idmap sync:reference priority (pdc, the default, or
+    reference) says whether the PDC emulator holder or the named
+    controller wins. A Windows PDC emulator holder, which has no
+    idmap.ldb, needs a named controller; without one the role reading
+    fails and says so in the journal. The named controller must be a
+    Samba controller of this domain. Two controllers that both take
+    themselves for the reference are refused.
+  * New command configure: adds the module's missing options to a domain
+    controller's smb.conf and keeps every value already set. The package
+    runs it on installation and upgrade; Debian's default smb.conf, before
+    provisioning or joining, is left as it is. samba-ad-dc needs no
+    restart. The first copy of smb.conf is kept in
+    /var/lib/samba-idmap-sync.
+
+ -- HardenSamba <hardensamba@users.noreply.github.com>  Sat, 19 Dec 2026 12:30:58 +0100
+
 samba-idmap-sync (0.2.2) unstable; urgency=medium
 
   * status prints under "reasons" only the steps still failing, and a
