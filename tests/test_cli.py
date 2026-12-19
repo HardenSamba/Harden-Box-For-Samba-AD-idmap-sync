@@ -12,8 +12,8 @@ from pathlib import Path
 import pytest
 
 from conftest import IDENTITY, both, handover, reference, seen
-from samba_idmap_sync import cli, lock, netcache, passes, pending, role, snapshot, state
-from samba_idmap_sync import transport
+from samba_idmap_sync import cli, decide, lock, netcache, passes, pending, role, snapshot, state
+from samba_idmap_sync import transitions, transport
 from samba_idmap_sync.errors import SyncError
 from samba_idmap_sync.state import State
 from test_idmapdb import database
@@ -166,6 +166,24 @@ def test_failed_handover_is_named(tmp_path: Path, options: list[str],
     assert "handover from dc2 failed: connection refused" in capsys.readouterr().err
 
 
+# When a named reference is involved, a previous holder that still serves a
+# reference snapshot still takes itself for the reference: the promotion is refused
+# with a reason the window never gives up. Within the PDC emulator role, the same
+# snapshot is the handover of a holder that has not noticed the change yet.
+def test_two_references_are_refused(tmp_path: Path, options: list[str],
+                                    monkeypatch: pytest.MonkeyPatch,
+                                    capsys: pytest.CaptureFixture[str]) -> None:
+    database(tmp_path / "idmap.ldb", {1100: 3000002})
+    monkeypatch.setattr(role, "observe", lambda lp: seen("dc1"))
+    monkeypatch.setattr(transport, "fetch", lambda host, port, directory: snapshot.dump(
+        reference(both(1100, 3000002))))
+    assert cli.main([*options, "promote", "--from", "dc2", "--refuse-reference"]) == 2
+    said = capsys.readouterr().err
+    assert "dc2 still takes itself for the reference" in said
+    assert decide.HANDOVER_FAILED not in said
+    assert cli.main([*options, "promote", "--from", "dc2"]) == 0
+
+
 # apply writes while holding the lock, and verify never takes it.
 def test_apply_holds_the_lock(tmp_path: Path, options: list[str],
                               monkeypatch: pytest.MonkeyPatch) -> None:
@@ -209,3 +227,25 @@ def test_unexpected_failures_exit_2(tmp_path: Path, options: list[str],
     assert "KeyError" in capsys.readouterr().err
     monkeypatch.setitem(sys.modules, "samba.param", None)
     assert cli.main([*options, "verify", "--snapshot", snapshot_file(tmp_path)]) == 2
+
+
+# A named reference's check fails when the Samba PDC emulator holder serves a
+# reference snapshot too, and passes when that holder cannot be reached.
+def test_check_finds_a_second_reference(tmp_path: Path, options: list[str],
+                                        monkeypatch: pytest.MonkeyPatch,
+                                        capsys: pytest.CaptureFixture[str]) -> None:
+    database(tmp_path / "idmap.ldb", {1100: 3000002})
+    named = replace(seen("dc1", 2**48, None, "setting"), pdc_holder="dc2")
+    monkeypatch.setattr(role, "observe", lambda lp: named)
+    monkeypatch.setattr(transitions, "reference_layout", lambda db: True)
+    monkeypatch.setattr(transport, "fetch", lambda host, port, directory: snapshot.dump(
+        reference(both(1100, 3000002))))
+    assert cli.main([*options, "check"]) == 2
+    assert "dc2 also takes itself for the reference" in capsys.readouterr().err
+
+    # Fails as an unreachable controller does.
+    def unreachable(host: str, port: int, directory: Path) -> str:
+        raise SyncError("connection refused")
+
+    monkeypatch.setattr(transport, "fetch", unreachable)
+    assert cli.main([*options, "check"]) == 0

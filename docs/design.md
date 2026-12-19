@@ -105,10 +105,71 @@ Non-goals:
 
 ### 5.1 The reference
 
-The reference is the controller that holds the PDC emulator role, read from the
-`fSMORoleOwner` of the domain object in the local directory, never configured.
-GPMC connects to that controller by default, so it is where policy permissions
-are normally edited.
+By default the reference is the controller that holds the PDC emulator role,
+read from the `fSMORoleOwner` of the domain object in the local directory. GPMC
+connects to that controller by default, so it is where policy permissions are
+normally edited.
+
+A Windows controller has no `idmap.ldb`, so a Windows holder cannot be the
+reference. Two options of `smb.conf` (5.8) name another one (owner's decision,
+2026-12-19):
+
+| `idmap sync:reference priority` | PDC emulator holder | `idmap sync:reference` | Reference |
+|---|---|---|---|
+| `pdc` (default) | Samba | any | the holder; the option is not used |
+| `pdc` | Windows | absent | none: the role reading fails |
+| `pdc` | Windows | a Samba controller | the named controller |
+| `reference` | any | a Samba controller | the named controller |
+| `reference` | any | absent | the holder, and a configuration problem is reported |
+
+The named controller is checked at every role reading: its DNS name must be the
+`dNSHostName` of a server object whose NTDS Settings object holds this domain
+(`msDS-hasMasterNCs`, `hasMasterNCs` or `msDS-hasDomainNCs`; the configuration
+partition also lists the other domains' controllers), and the `operatingSystem`
+of its computer object must not start with `Windows`. Samba writes
+`Samba-<version>` there at provisioning and may leave it unset on a joined
+controller; Windows always sets it. A name that is unknown or names a Windows
+controller fails the reading when the name is used, as does a Windows holder
+with no controller named; when the holder wins, the same mistake is reported as
+a configuration problem, before the day the name is needed. The failure goes to the journal once,
+and again when its reason changes, to the unit's status line, and to `status`
+after three role checks; nothing runs until the reading succeeds again, and the
+service keeps reading.
+
+The role version (5.7) of a named reference is derived from its name, above any
+version of `fSMORoleOwner`: it changes when the name does, and not when the PDC
+emulator role moves between Windows controllers. A named reference has no
+originator: the handover comes from the last other reference seen, and so does a
+handover across a change of source (named to holder or back), since the
+originator of the last `fSMORoleOwner` change may be months old. A Windows
+originator of a role change is never taken for a previous reference. When the
+reference stays the same controller but its source changes (the role comes back
+to the named Samba controller, or the priority is changed), the version changes
+and the controller, once promoted at the previous version, promotes again as an
+adoption: it keeps its database, with no handover. A promotion still waiting
+for its handover keeps waiting for it.
+
+Every controller reads its own `smb.conf`, so the two options must be the same on
+every controller. Two kinds of disagreement are caught:
+
+- a follower that names a controller which does not take itself for the
+  reference is refused a reference snapshot, and says so;
+- when a named reference is involved before or after the change, a promotion
+  whose handover comes back as a reference snapshot, not a handover one, means
+  the previous reference still takes itself for the reference: the promotion
+  fails, and is not given up by the handover window (5.2), until the options
+  agree and the previous reference has read them, or until `skip-handover`.
+  Within the PDC emulator role the same snapshot is accepted (5.2). A named reference also asks the Samba PDC emulator holder at
+  each check, and fails when it serves a reference snapshot; a holder that
+  cannot be reached proves nothing.
+
+The version of a named reference is the same each time that controller is
+named, and going back to the holder brings back the role's version. A controller
+whose service was stopped through a change of reference, and back, therefore
+sees no change when it starts: it resumes as it was, without a handover from the
+reference of the meantime, whose allocations can then be given again. Change
+the two options only while the service runs on every controller, and wait for
+every controller to follow (`status`) before changing them again.
 
 Every controller runs the same service, `samba-idmap-sync` (5.7). It reads the
 role every 30 seconds and behaves according to it: the holder keeps its database
@@ -151,10 +212,13 @@ The service acts on what it reads:
   not promoted at. In one transaction:
   1. *Handover.* The previous holder's reference-range entries are pulled and
      merged as in a pass (5.3, steps 3 and 4). This picks up what the previous
-     holder allocated since this controller's last pull. Any snapshot the
-     previous holder serves is accepted, `reference` or `handover` (5.5): a
-     previous holder that has not noticed the change yet still answers
-     `reference`, with the same content. When the handover itself fails, it is
+     holder allocated since this controller's last pull. While the reference
+     comes from the PDC emulator role before and after the change, any snapshot
+     the previous holder serves is accepted, `reference` or `handover` (5.5): a
+     previous holder that has not noticed the change yet, such as one whose
+     directory a seizure has not reached, still answers `reference`, with the
+     same content. When a named reference is involved, a `reference` answer is
+     refused instead (5.1). When the handover itself fails, it is
      retried at every role check; once 2 minutes have passed since the change
      was first seen, the promotion goes ahead without it, and the service reports
      a warning naming the previous holder and the reason. A promotion that fails
@@ -474,15 +538,17 @@ starts with Samba at every boot.
 
 ### 5.8 Configuration
 
-Three parametric options of the `[global]` section of `smb.conf`. `testparm`
-accepts parametric options without a warning, the space in `role check`
-included (checked with Samba 4.25.3):
+Parametric options of the `[global]` section of `smb.conf`. `testparm` accepts
+parametric options without a warning, the space in `role check` included
+(checked with Samba 4.25.3):
 
 ```ini
 [global]
     idmap sync:interval = 30
     idmap sync:role check = 30
     idmap sync:ssh port = 22
+    idmap sync:reference priority = pdc
+    # idmap sync:reference = <DNS name of a Samba domain controller>
 ```
 
 | Option | Unit | Default | Meaning |
@@ -490,21 +556,46 @@ included (checked with Samba 4.25.3):
 | `idmap sync:interval` | minutes | 30 | Time between two passes on a follower, and between two checks on the holder. |
 | `idmap sync:role check` | seconds | 30 | Time between two readings of the role. |
 | `idmap sync:ssh port` | | 22 | The port of the other controllers' sshd. Every controller uses the same. |
+| `idmap sync:reference` | | none | The DNS name of a Samba controller to take as reference (5.1). |
+| `idmap sync:reference priority` | | `pdc` | `pdc`: the PDC emulator holder, when it runs Samba; `reference`: the named controller (5.1). |
 
-A value that is not a positive integer is reported and the default is used. The
-options are read again at every role check, so a change applies within one role
-check, with no restart.
+A value that is not a positive integer, or a priority other than `pdc` and
+`reference`, is reported and the default is used. The options are read again at
+every role check, so a change applies within one role check, with no restart of
+the module, and none of `samba-ad-dc`, which ignores them.
 
-The module only reads `smb.conf`; contract 3.1 reserves writing it to the
-component that owns it:
+**Adding the options on installation** (owner's decision, 2026-12-19, an
+exception to contract 3.1 recorded in the module contract). The package's
+`postinst` runs `samba-idmap-sync configure` when `/etc/samba/smb.conf` exists,
+on a first installation and on every upgrade. The command:
 
-- **On a HardenBox image**, the `hb-sambaad` template sets
-  `idmap sync:interval`. HardenSamba/Harden-Box-For-Samba-AD-ISO#18 set it under
-  the module's former name, `sync idmap:interval`; a follow-up renames it. That
-  image's `smb.conf` includes no `conf.d` directory, which is why the option is
-  in the template and not in a fragment.
-- **On plain Debian**, the administrator adds the lines. Without them the module
-  uses the defaults.
+- reads the file as Samba does, through `LoadParm`, includes and spelling
+  variants (`idmap sync : Role Check`) included, and keeps every option already
+  set, with its value;
+- changes only a domain controller's file (`server role = active directory
+  domain controller`): Debian's default `smb.conf`, which `samba-common` installs
+  before Samba is provisioned or joined, is replaced by provisioning or joining,
+  so it is left as it is, and the command says to run it again afterwards;
+- adds each absent option with its default, `idmap sync:ssh port` with the port
+  of the local sshd (`sshd -T`, or 22), and, with them, the commented
+  `idmap sync:reference` line when that option is neither set nor already
+  hinted at, right after the `[global]` header, under a comment that names the
+  module: no continued value and no `include` can take them out of `[global]`;
+- writes the new text beside the file with its owner and mode, reads it back
+  there in a context of its own, and only then keeps the previous file and puts
+  the new one in place; a symbolic link is followed and kept, and the file's line
+  endings and bytes are kept;
+- keeps the file as it was before the first change as
+  `/var/lib/samba-idmap-sync/smb.conf.before-configure`, and each later previous
+  version with a time suffix;
+- says which lines it added, and that `samba-ad-dc` needs no restart.
+
+Run again, it changes nothing. A purge leaves the options in place. An
+installation with no `smb.conf` writes nothing and says to run
+`samba-idmap-sync configure` later. On a HardenBox image the `hb-sambaad`
+template already sets `idmap sync:interval` and `idmap sync:ssh port`
+(HardenSamba/Harden-Box-For-Samba-AD-ISO#18, #20); `configure` keeps them and adds
+the others.
 
 Checked in the lab, under the former name: Samba's `LoadParm` returns `'45'`
 for `sync idmap:interval = 45` and `None` when the option is absent. The

@@ -1,7 +1,10 @@
 #!/bin/sh
-# Creates this controller's SSH key and known_hosts. On a first installation
-# the units are left disabled (contract 4.2). After an upgrade, systemd reloads
-# the unit files and the units preinst stopped are started again.
+# Creates this controller's SSH key and known_hosts, and adds the module's
+# missing options to a domain controller's smb.conf, keeping every value already
+# set (design 5.8). On
+# a first installation the units are left disabled (contract 4.2). After an
+# upgrade, systemd reloads the unit files and the units preinst stopped are
+# started again.
 #
 # The account and its home are created by debhelper's sysusers and tmpfiles
 # snippets below. Nothing here may fail the installation: a controller with
@@ -22,6 +25,16 @@ case "$1" in
                 -f "$DIR/id_ed25519"
         fi
         [ -e "$DIR/known_hosts" ] || install -m 0644 /dev/null "$DIR/known_hosts"
+        if [ -e /etc/samba/smb.conf ]; then
+            if said=$(/usr/sbin/samba-idmap-sync configure --smb-conf /etc/samba/smb.conf 2>&1); then
+                printf '%s\n' "$said" | sed 's/^/samba-idmap-sync: /' >&2
+            else
+                printf '%s\n' "$said" >&2
+                echo "samba-idmap-sync: smb.conf was left unchanged; run: samba-idmap-sync configure" >&2
+            fi
+        else
+            echo "samba-idmap-sync: no /etc/samba/smb.conf yet; once Samba is set up, run: samba-idmap-sync configure" >&2
+        fi
         if [ -z "${2:-}" ]; then
             echo "samba-idmap-sync: the units are installed and left disabled." >&2
             echo "samba-idmap-sync: exchange keys between controllers (man samba-idmap-sync, TRUST), then:" >&2

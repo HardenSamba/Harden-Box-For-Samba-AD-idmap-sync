@@ -1,4 +1,4 @@
-"""What a controller writes when it becomes the PDC emulator holder."""
+"""What a controller writes when it becomes the reference."""
 
 from __future__ import annotations
 

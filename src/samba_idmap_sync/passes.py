@@ -22,7 +22,9 @@ def plan_against(db: Any, snapshot: Snapshot) -> Plan:
         raise SyncError(f"the snapshot's range {snapshot.reference.label()} is not the "
                         f"reference range {REFERENCE.label()}")
     if snapshot.source != snapshots.REFERENCE:
-        raise SyncError("the holder has not finished its promotion; it serves only a handover")
+        raise SyncError("the holder has not finished its promotion, or does not take itself "
+                        "for the reference (check idmap sync:reference and idmap sync:reference "
+                        "priority on every controller); it serves only a handover")
     return planner.build(snapshot, idmapdb.mappings(db), idmapdb.allocation(db), PROVISIONAL)
 
 

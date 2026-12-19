@@ -36,11 +36,13 @@ def handover(*mappings: Mapping) -> Snapshot:
     return Snapshot(REFERENCE, tuple(mappings), HANDOVER)
 
 
-# A role reading: this controller is dc1, the holder is given, and the last change
-# of the role came from the given originator.
-def seen(holder: str, version: int = 1, originator: str | None = None) -> Observation:
+# A role reading: this controller is dc1, the holder is given, the last change of
+# the role came from the given originator, and the reference comes from the given
+# source.
+def seen(holder: str, version: int = 1, originator: str | None = None,
+         source: str = "pdc") -> Observation:
     return Observation(holder == "dc1", holder, version, originator, "dc1", IDENTITY,
-                       Settings())
+                       Settings(), source, holder)
 
 
 # The files a write involves, all under a temporary directory.

@@ -9,9 +9,12 @@ from samba_idmap_sync.settings import Settings
 from samba_idmap_sync import settings as settings_module
 
 
-# One reading of the role from the local directory: who holds it, the version and
-# originator of fSMORoleOwner's last change (None when not found), this
-# controller's own host name and identity, and the smb.conf options.
+# One reading of the reference from the local directory and smb.conf: whether this
+# controller is it, its host name, the role version and the previous reference
+# that made the last change of the role (None when unknown or not a Samba
+# controller), this controller's own host name and identity, the smb.conf options,
+# where the reference comes from (reference.PDC or reference.SETTING), the PDC
+# emulator holder and whether it runs Windows (design 5.1).
 @dataclass(frozen=True)
 class Observation:
     holds: bool
@@ -21,6 +24,9 @@ class Observation:
     self_host: str
     identity: str
     settings: Settings
+    source: str = "pdc"
+    pdc_holder: str = ""
+    pdc_windows: bool = False
 
     # The reading as one JSON-ready mapping.
     def as_dict(self) -> dict[str, Any]:
@@ -34,4 +40,6 @@ def from_dict(data: dict[str, Any]) -> Observation:
     return Observation(bool(data["holds"]), str(data["holder"]), int(data["version"]),
                        None if data["originator"] is None else str(data["originator"]),
                        str(data["self_host"]), str(data["identity"]),
-                       settings_module.from_dict(data["settings"]))
+                       settings_module.from_dict(data["settings"]),
+                       str(data.get("source", "pdc")), str(data.get("pdc_holder", "")),
+                       bool(data.get("pdc_windows", False)))

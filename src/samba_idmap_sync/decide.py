@@ -13,16 +13,43 @@ FAST_RETRY = 600
 FOLLOWER = "follower"
 REFERENCE = "reference"
 HANDOVER_FAILED = "handover from"
+PDC_SOURCE = "pdc"
+
+
+# True when a new role version only moved where the reference comes from: this
+# controller was the reference at the last check and still is, through the PDC
+# emulator role instead of smb.conf or the other way round. Its database is kept.
+def kept(state: State, obs: Observation, changed: bool) -> bool:
+    promoted = state.mode == REFERENCE and state.promoted_version == state.seen_version
+    return changed and promoted and obs.holds and state.holds is True and \
+        obs.holder == state.holder and (state.source or PDC_SOURCE) != obs.source
+
+
+# The controller to take a handover from on a role change: the originator of the
+# last change of fSMORoleOwner while the reference stays with the PDC emulator
+# role, or else the last other reference seen; never this controller.
+def previous(state: State, obs: Observation) -> str | None:
+    origin = obs.originator if within_role(state, obs) else None
+    return origin if origin not in (None, obs.self_host) else state.last_holder
+
+
+# True when the reference comes from the PDC emulator role both before and after a
+# change: no named reference is involved, so a previous holder answering as the
+# reference has only not noticed the change yet.
+def within_role(state: State, obs: Observation) -> bool:
+    return obs.source == PDC_SOURCE and (state.source or PDC_SOURCE) == PDC_SOURCE
 
 
 # The state after a successful role check. A new role version is a role change:
 # its originator, when it is another controller, is the previous holder to take a
-# handover from; otherwise, after a seizure, it is the last other holder seen.
+# handover from; otherwise, after a seizure, it is the last other holder seen. A
+# change that only moved the reference's source is no handover but an adoption.
 def observed(state: State, obs: Observation, now: float) -> State:
     if state.identity != obs.identity:
         state = State(identity=obs.identity, started=state.started)
     changed = obs.version != state.seen_version
-    origin = obs.originator if obs.originator not in (None, obs.self_host) else state.last_holder
+    keep = kept(state, obs, changed)
+    origin = None if keep else previous(state, obs)
     return replace(
         state, seen_version=obs.version, holder=obs.holder, holds=obs.holds,
         interval_minutes=obs.settings.interval_minutes,
@@ -33,6 +60,8 @@ def observed(state: State, obs: Observation, now: float) -> State:
         else state.handover_from,
         change_seen=now if changed else state.change_seen,
         pass_due=state.pass_due or changed or obs.holder != state.holder,
+        source=obs.source, adopt_due=keep if changed else state.adopt_due,
+        handover_named=not within_role(state, obs) if changed else state.handover_named,
         marks={**state.marks, "role_ok": now})
 
 
@@ -54,8 +83,12 @@ def holder_action(state: State, obs: Observation, now: float, skip: bool) -> Act
         due = state.check_due or now >= last + state.interval_minutes * 60
         return Action(CHECK) if due else None
     late = handover_late(state, now, skip)
-    source = () if state.handover_from is None or late else ("--from", state.handover_from)
-    adopt = ("--adopt",) if state.mode is None and state.promoted_version is None else ()
+    source: tuple[str, ...] = () if state.handover_from is None or late else (
+        "--from", state.handover_from)
+    if source and state.handover_named:
+        source += ("--refuse-reference",)
+    first = state.mode is None and state.promoted_version is None
+    adopt = ("--adopt",) if first or state.adopt_due else ()
     return Action(PROMOTE, source + adopt + ("--version", str(obs.version)), obs.version)
 
 
