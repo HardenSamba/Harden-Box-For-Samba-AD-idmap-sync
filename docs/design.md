@@ -1,15 +1,16 @@
 # samba-idmap-sync: design
 
-Status: **draft, partly implemented.** Version 0.1.0 implements the pass of
-5.3 from a snapshot file (steps 1 to 7) and the safety checks of 5.9. Version 0.2.0 adds the service of 5.7, the role watch and role transfer
-of 5.2 and the SSH transport of 5.5. Version 0.4.0 moves the configuration from
-`smb.conf` to the module's own file (5.8) and makes `status` a verdict (5.7).
-The repair of 5.4 is still design.
-The module was called `samba-sync-idmap` until 2026-12-18. The mechanism it rests on was checked on a running domain
-controller on 2026-12-14; section 8 gives the results. Every statement about Samba internals cites the source
-file it was read from (Samba 4.25.3, the `v4.25.3-harden2` tree). A statement
-that has not yet been checked on a running domain controller is marked
-**hypothesis** and appears in the lab plan at the end.
+Status: **implemented, except the repair of 5.4, and the `trust` command and
+reachability check of 5.5.** Version 0.1.0 implements the pass of 5.3 from a
+snapshot file (steps 1 to 7) and the safety checks of 5.9. Version 0.2.0 adds
+the service of 5.7, the role watch and role transfer of 5.2 and the SSH
+transport of 5.5. Version 0.3.0 adds the named reference of 5.1. Version 0.4.0
+moves the configuration from `smb.conf` to the module's own file (5.8) and makes
+`status` a verdict (5.7). The module was called `samba-sync-idmap` until
+2026-12-18. The mechanism it rests on was checked on a running domain controller
+on 2026-12-14; section 8 gives the results. Every statement about Samba
+internals cites the source file it was read from (Samba 4.25.3, the
+`v4.25.3-harden2` tree).
 
 ## 1. The problem
 
@@ -91,7 +92,8 @@ Goals:
 - Every domain controller maps every SID the reference knows to the same xid
   as the reference.
 - No restart of `samba-ad-dc`.
-- Interval configurable in Samba configuration, 30 minutes by default.
+- Interval configurable in the module's configuration file (5.8), 30 minutes by
+  default.
 - SYSVOL files whose POSIX side referenced a mapping that changed are repaired
   without losing their NT descriptor.
 - A verification mode that reports divergence and changes nothing.
@@ -565,8 +567,8 @@ is a normal event, and the next attempt retries.
 install, so the package ships the service disabled. The owner decided on
 2026-12-15 that the HardenBox provisioning enables it: `provision-samba-ad.sh`,
 which both creates a forest and joins a controller, enables the unit when the
-package is installed (HardenSamba/Harden-Box-For-Samba-AD-ISO#18, to be renamed
-to `samba-idmap-sync.service`), and enables `samba-idmap-sync-serve.socket` with
+package is installed (HardenSamba/Harden-Box-For-Samba-AD-ISO#18, and #19 for
+the name `samba-idmap-sync.service`), and enables `samba-idmap-sync-serve.socket` with
 it. On plain Debian, the administrator enables both
 once with `systemctl enable --now samba-idmap-sync samba-idmap-sync-serve.socket`. Once enabled, the service
 starts with Samba at every boot.
@@ -701,14 +703,13 @@ with the group's `idmap.ldb` entry and cache keys. No other mapping and not
 | 4 | Re-applying the stored NT descriptor recomputes the POSIX ACL | **Confirmed.** `samba-tool ntacl set "$(samba-tool ntacl get --as-sddl f)" f` replaced `user:3000182` and `group:3000182` by `user:4000001` and `group:4000001`; the NT descriptor read back was identical. |
 | 5 | The interval option is readable through `LoadParm` | **Confirmed**, with the caveat of 5.7. |
 
-Not checked yet:
+Not checked in that session:
 
 - **Sessions already open on smbd.** A user's token, with the xids of its
   groups, is built at session setup, so an open session presumably keeps the
   old xids until the client reconnects. How long that lasts and whether it
-  matters for SYSVOL reads is still to be measured.
-- The test ran on the reference controller itself. A full pass on a
-  non-reference controller, followed by a `samba-sysvol-pull` pass and
-  `samba-tool ntacl sysvolcheck` on both sides, needs a second controller.
+  matters for SYSVOL reads was not measured in that session.
+- The test ran on the reference controller only; a full pass on a
+  non-reference controller was outside that session.
 - The repair on a real policy folder with a custom file ACL; the lab used a
   file outside SYSVOL.

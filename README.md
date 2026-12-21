@@ -28,14 +28,15 @@ something:
   well-known SIDs still come from `idmap.ldb`.
 
 This module updates the entries of `idmap.ldb` from the PDC emulator holder
-instead of replacing the file, so no restart is needed, and it repairs the
-SYSVOL files whose mappings changed without resetting their permissions.
+instead of replacing the file, so no restart is needed. A later version is to
+repair the SYSVOL files whose mappings changed without resetting their
+permissions.
 
 ## Status
 
-**Early development, version 0.2.0. Not ready for production use.**
+Version 0.4.0. Version 0.3 was tested by the maintainer.
 
-What exists today, tested offline against throwaway databases:
+What exists today:
 
 - `samba-idmap-sync.service` runs on every domain controller. Every 30 seconds
   it reads, in the local directory, who holds the PDC emulator role and the
@@ -59,16 +60,12 @@ What exists today, tested offline against throwaway databases:
   other controllers reach over SSH and this controller's SSH key.
 
 What is **not** built yet: the SYSVOL repair, and the commands that record host
-keys and check the SSH trust between controllers. On env200-dc1, the role
-reading, `serve` and `check` were run read-only against a copy of `idmap.ldb`;
-the service loop, the SSH transport and a role transfer have not run on a
-domain controller yet.
+keys and check the SSH trust between controllers.
 
-The mechanism the pass rests on was checked on a running domain controller.
-The design, those results and what is still unchecked are in
+The design, and the checks of the mechanism the pass rests on, are in
 [docs/design.md](docs/design.md).
 
-## How it is meant to work
+## How it works
 
 - The controller that holds the PDC emulator role is the reference. It keeps the
   default identifier range, 3000000 to 4000000. When that controller runs
@@ -85,9 +82,9 @@ The design, those results and what is still unchecked are in
   behaviour on its own. Every 30 minutes by default, each controller other than
   the reference pulls the reference's mappings over SSH and applies the
   difference to its `idmap.ldb` in one transaction.
-- The cache entries of the changed mappings are invalidated, and the SYSVOL
-  files that carried an old identifier get their POSIX ACL recomputed from their
-  stored NT descriptor.
+- The cache entries of the changed mappings are invalidated. Recomputing the
+  POSIX ACL of the SYSVOL files that carried an old identifier, from their
+  stored NT descriptor, is designed (design 5.4) but not built yet.
 
 The interval, in minutes, the role-check period, in seconds, the SSH port and
 the reference are set in the module's own file,
@@ -160,7 +157,7 @@ apt update
 to a [release](https://github.com/HardenSamba/Harden-Box-For-Samba-AD-idmap-sync/releases):
 
 ```sh
-apt install ./samba-idmap-sync_0.2.0_all.deb
+apt install ./samba-idmap-sync_0.4.0_all.deb
 ```
 
 Without a release, build the package from a checkout on Debian stable:
@@ -206,7 +203,7 @@ The package creates the `samba-idmap-sync` account, its SSH home
    `systemctl enable --now samba-idmap-sync samba-idmap-sync-serve.socket`.
 
 `man samba-idmap-sync` has the details. A HardenBox image enables the units
-during provisioning; the key exchange is still by hand in 0.2.0.
+during provisioning; the key exchange is still by hand.
 
 A system cloned from another one with the package installed has that system's
 key. Give it its own before exchanging keys:
