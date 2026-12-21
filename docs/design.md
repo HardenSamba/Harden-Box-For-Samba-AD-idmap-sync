@@ -530,9 +530,11 @@ by the last attempt's failure if there is one, and still exits 0: a failure ther
 is not yet one of the cases above. A controller that has not left the reference
 role yet waits for, and fails on, its `demote`, not a pass. A start makes a pass,
 or on the holder a check, due at once, so that a restart between two passes, an
-upgrade for instance, does not leave a working follower waiting a whole interval. When it fails, it exits 1 and prints since
-when, the number of errors and each one, as the step and the reason of its last
-failure:
+upgrade for instance, does not leave a working follower waiting a whole
+interval.
+
+When it fails, it exits 1 and prints since when, the number of errors and each
+one, as the step and the reason of its last failure:
 
 ```text
 FAILING since 2026-12-21 09:40:02

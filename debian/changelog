@@ -1,3 +1,31 @@
+samba-idmap-sync (0.4.0) unstable; urgency=medium
+
+  * The settings move to the module's own file,
+    /etc/hardensamba/samba-idmap-sync/samba-idmap-sync.conf, shipped as a
+    conffile with the defaults. Its options drop the "idmap sync:" prefix:
+    interval, role check, ssh port, reference and reference priority. The
+    module no longer reads or writes /etc/samba/smb.conf, and the
+    configure command is removed. A global --config option names another
+    file. A line that cannot be used is reported with its number, and the
+    default is used in its place.
+  * Nothing is carried over from smb.conf. On upgrade, the package lists
+    the "idmap sync:" lines it finds there and leaves the file as it is.
+    Where reference was set, set it again in the new file right after
+    upgrading. Keep "idmap sync:ssh port" in smb.conf while
+    samba-sysvol-pull 0.1 reads it.
+  * An unset ssh port means the port the local sshd listens on (sshd -T),
+    or 22 when it cannot be read.
+  * status gives a verdict: one OK line, WAITING while a first pass or
+    check is due, or FAILING since a time, with the error count and each
+    cause. Problems in the configuration file are listed as warnings.
+    The exit status is 0 for OK and WAITING, 1 for FAILING, and 2 when
+    there is no state yet.
+  * A failed demotion is now shown by status. The service makes a pass
+    and a role check as soon as it starts. interval, role check and
+    ssh port have upper bounds (10080 minutes, 86400 seconds, 65535).
+
+ -- HardenSamba <hardensamba@users.noreply.github.com>  Mon, 21 Dec 2026 19:05:47 +0100
+
 samba-idmap-sync (0.3.0) unstable; urgency=medium
 
   * The reference can be a named Samba controller: idmap sync:reference
