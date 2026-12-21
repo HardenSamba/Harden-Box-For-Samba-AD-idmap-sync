@@ -122,3 +122,34 @@ Description: keep idmap.ldb aligned across Samba domain controllers
  that other controllers reach over SSH and this controller's SSH key; the
  administrator exchanges keys between controllers and enables the units.
 
+Package: samba-idmap-sync
+Architecture: all
+Version: 0.4.0
+Priority: optional
+Section: net
+Maintainer: HardenSamba <hardensamba@users.noreply.github.com>
+Installed-Size: 185
+Depends: systemd | systemd-standalone-sysusers | systemd-sysusers, python3:any (>= 3.11~), python3-samba, samba-common-bin, openssh-client, openssh-server
+Filename: pool/main/s/samba-idmap-sync/samba-idmap-sync_0.4.0_all.deb
+Size: 58168
+MD5sum: fc882c92fe697800bc8b90f2012897ff
+SHA1: e9b4ccef627aac8eb18b31a69aae38d0590544ed
+SHA256: 2043f4f92f9682cf83c335ff84777087bfed72396676a00fb50dc5f63d89909d
+SHA512: c152e94f06bb39df47bece1c03f72695ea6916a8617e85ba6d7b21cc923361bd0ab945a7e18c861aa09302bdf19b2f32342d637345b7f81a39874b740e4bdd86
+Homepage: https://github.com/HardenSamba/Harden-Box-For-Samba-AD-idmap-sync
+Description: keep idmap.ldb aligned across Samba domain controllers
+ Samba maps every SID to a Unix identifier in idmap.ldb, and each domain
+ controller fills its own copy. The same group can then be 3000017 on one
+ controller and 3000042 on another, so SYSVOL POSIX ACLs copied between
+ controllers name other principals on arrival.
+ .
+ This package runs one service on every controller. The holder of the PDC
+ emulator role keeps the reference mappings; every other controller pulls
+ them over SSH and updates its idmap.ldb entry by entry, in one
+ transaction, without restarting Samba. The service reads the role every
+ 30 seconds and promotes or demotes the controller when it moves.
+ .
+ The units are installed disabled. The package creates the system account
+ that other controllers reach over SSH and this controller's SSH key; the
+ administrator exchanges keys between controllers and enables the units.
+
