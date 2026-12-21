@@ -1,7 +1,8 @@
-"""The smb.conf options, the ssh command line and the snapshot header."""
+"""The configuration file, the ssh command line and the snapshot header."""
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -10,47 +11,79 @@ from conftest import both, handover
 from samba_idmap_sync import settings, snapshot, transport
 from samba_idmap_sync.errors import SyncError
 
-
-# Stands for a loaded smb.conf holding the given parametric options.
-class Options:
-    # Keeps the options.
-    def __init__(self, values: dict[str, str]) -> None:
-        self.values = values
-
-    # Returns an option as LoadParm does: its text, or None when it is absent.
-    def get(self, name: str) -> str | None:
-        return self.values.get(name)
+ROOT = Path(__file__).resolve().parent.parent
 
 
-# Absent options take their defaults; a bad value is reported and replaced.
-def test_read() -> None:
-    assert settings.read(Options({})) == settings.Settings()
-    found = settings.read(Options({settings.INTERVAL: "45", settings.ROLE_CHECK: "0",
-                                   settings.SSH_PORT: "2222"}))
-    assert (found.interval_minutes, found.role_check_seconds, found.ssh_port) == (45, 30, 2222)
-    assert found.problems == ("idmap sync:role check = '0' is not a positive integer; "
-                              "30 is used",)
+# Reads the given text as the configuration file.
+def read(tmp_path: Path, text: str) -> settings.Settings:
+    path = tmp_path / "samba-idmap-sync.conf"
+    path.write_text(text, encoding="utf-8")
+    return settings.read(path)
+
+
+# The file the package ships sets every default, and so reads as no file at all,
+# without a problem.
+def test_shipped_file() -> None:
+    assert settings.read(ROOT / "conf" / "samba-idmap-sync.conf") == settings.Settings()
+
+
+# Absent and empty options take their defaults; names are read in any case and
+# spacing; a bad value is reported and replaced.
+def test_read(tmp_path: Path) -> None:
+    assert read(tmp_path, "") == settings.Settings()
+    found = read(tmp_path, "# comment\n  ; other\nInterval = 45\nrole check=0\n"
+                           "SSH   Port = 2222\nreference =\n")
+    assert (found.interval_minutes, found.role_check_seconds, found.ssh_port,
+            found.reference) == (45, 30, 2222, None)
+    assert found.problems == ("role check = '0' is not a positive integer; 30 is used",)
     assert settings.from_dict(found.as_dict()) == found
+    assert read(tmp_path, "ssh port = 65536\ninterval = \u00b2\n").problems == (
+        "interval = '\u00b2' is not a positive integer; 30 is used",
+        "ssh port = '65536' is not a port number; 22 is used")
+
+
+# A line that is no option, an unknown option and an option set twice are
+# reported with their line number; the last value set is used.
+def test_file_problems(tmp_path: Path) -> None:
+    found = read(tmp_path, "[global]\nidmap sync:interval = 5\ninterval = 10\n"
+                           "interval = 20\n")
+    assert found.interval_minutes == 20
+    assert found.problems == (
+        "line 1: '[global]' is not 'option = value'; it is ignored",
+        "line 2: 'idmap sync:interval' is not an option; it is ignored",
+        "line 4: interval is set again; this value is used")
+
+
+# A missing or unreadable file gives the defaults, and says why.
+def test_missing_or_unreadable(tmp_path: Path) -> None:
+    missing = settings.read(tmp_path / "none.conf")
+    assert missing.problems == (f"{tmp_path / 'none.conf'} does not exist; the defaults are used",)
+    assert missing.interval_minutes == settings.DEFAULT_INTERVAL
+    path = tmp_path / "binary.conf"
+    path.write_bytes(b"interval = \xff\n")
+    assert settings.read(path).problems[0].startswith(f"cannot read {path}: ")
+    path.write_text("interval = 5\n", encoding="utf-8")
+    path.chmod(0)
+    if os.access(path, os.R_OK):
+        pytest.skip("running as root, which reads any file")
+    assert settings.read(path).problems[0].startswith(f"cannot read {path}: ")
 
 
 # The named reference is kept in lower case, without a final dot; its priority is
 # pdc by default, and falls back to pdc, with a reason, when it is not one of the
 # two values or when no controller is named.
-def test_reference_options() -> None:
-    found = settings.read(Options({settings.REFERENCE: " DC3.Example. ",
-                                   settings.PRIORITY: "Reference"}))
+def test_reference_options(tmp_path: Path) -> None:
+    found = read(tmp_path, "reference =  DC3.Example. \nreference priority = Reference\n")
     assert (found.reference, found.priority, found.problems) == (
         "dc3.example", settings.REFERENCE_FIRST, ())
     assert settings.from_dict(found.as_dict()) == found
-    wrong = settings.read(Options({settings.REFERENCE: "dc3.example",
-                                   settings.PRIORITY: "first"}))
+    wrong = read(tmp_path, "reference = dc3.example\nreference priority = first\n")
     assert (wrong.priority, wrong.problems) == (settings.PDC_FIRST, (
-        "idmap sync:reference priority = 'first' is neither 'pdc' nor 'reference'; "
-        "'pdc' is used",))
-    alone = settings.read(Options({settings.PRIORITY: "reference"}))
+        "reference priority = 'first' is neither 'pdc' nor 'reference'; 'pdc' is used",))
+    alone = read(tmp_path, "reference priority = reference\n")
     assert (alone.reference, alone.priority) == (None, settings.PDC_FIRST)
-    assert alone.problems == ("idmap sync:reference priority = 'reference' but "
-                              "idmap sync:reference is not set; the PDC emulator holder is used",)
+    assert alone.problems == ("reference priority = 'reference' but reference is not set; "
+                              "the PDC emulator holder is used",)
 
 
 # ssh ignores root's configuration, trusts only the module's known_hosts, uses the

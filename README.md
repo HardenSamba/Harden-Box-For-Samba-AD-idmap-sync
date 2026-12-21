@@ -48,7 +48,8 @@ What exists today, tested offline against throwaway databases:
 - `samba-idmap-sync-serve.socket` answers the other controllers' requests, one
   root `serve` per connection, reached through an SSH account forced to run the
   unprivileged `relay`.
-- `samba-idmap-sync status` exits non-zero when the service is not doing its job.
+- `samba-idmap-sync status` says whether the synchronisation works: one `OK`
+  line, or `FAILING` with the number of errors and each one, and exits 1.
 - `samba-idmap-sync verify --snapshot FILE` prints what a pass would write and
   writes nothing; `apply --snapshot FILE` and `sync` run one pass by hand.
 
@@ -69,10 +70,10 @@ The design, those results and what is still unchecked are in
 
 - The controller that holds the PDC emulator role is the reference. It keeps the
   default identifier range, 3000000 to 4000000. When that controller runs
-  Windows, which has no `idmap.ldb`, `idmap sync:reference` must name a Samba
+  Windows, which has no `idmap.ldb`, the `reference` option must name a Samba
   controller instead, or nothing is synchronised and the error is reported;
-  `idmap sync:reference priority = reference` makes the named controller the
-  reference even when the holder runs Samba.
+  `reference priority = reference` makes the named controller the reference
+  even when the holder runs Samba.
 - Every other controller allocates its own identifiers in a separate
   provisional range, 4000001 to 5000000, so it never collides with the
   reference.
@@ -87,23 +88,25 @@ The design, those results and what is still unchecked are in
   stored NT descriptor.
 
 The interval, in minutes, the role-check period, in seconds, the SSH port and
-the reference are parametric options of the `[global]` section of `smb.conf`,
-read again at every role check: a change needs no restart, of the module or of
-`samba-ad-dc`. On installation, the package adds those that are missing, with
-their defaults, and keeps every value already set (`samba-idmap-sync configure`
-does the same by hand):
+the reference are set in the module's own file,
+`/etc/hardensamba/samba-idmap-sync/samba-idmap-sync.conf`, which the package
+installs with the defaults and keeps on upgrade. Samba never reads it, and the
+module does not read its settings from `smb.conf`. The file is read again at
+every role check: a change needs no restart.
 
 ```ini
-[global]
-    idmap sync:interval = 30
-    idmap sync:role check = 30
-    idmap sync:ssh port = 22
-    idmap sync:reference priority = pdc
-    # idmap sync:reference = <DNS name of a Samba domain controller>
+interval = 30
+role check = 30
+ssh port = 22
+reference =
+reference priority = pdc
 ```
 
-Every controller must carry the same `idmap sync:reference` and
-`idmap sync:reference priority`.
+Every controller must carry the same `reference` and `reference priority`.
+Versions 0.3 and earlier read these settings as `idmap sync:` options of
+`smb.conf`; they are no longer read and are not carried over. On upgrade, the
+package lists those it finds, to be set again in the new file and deleted from
+`smb.conf`.
 
 ## Installation
 
@@ -191,8 +194,8 @@ The package creates the `samba-idmap-sync` account, its SSH home
    Append the line only if both fingerprints are the same. With a port other
    than 22, `ssh-keyscan` writes the name as `[dc2.example.com]:port`, which
    is what the client looks up. The client accepts only an ed25519 host key.
-3. If sshd does not listen on port 22, set `idmap sync:ssh port` to that port
-   on every controller.
+3. If sshd does not listen on port 22, set `ssh port` to that port in
+   `/etc/hardensamba/samba-idmap-sync/samba-idmap-sync.conf` on every controller.
 4. Enable the units:
    `systemctl enable --now samba-idmap-sync samba-idmap-sync-serve.socket`.
 

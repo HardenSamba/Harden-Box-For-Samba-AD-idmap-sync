@@ -31,7 +31,7 @@ def test_samba_holder() -> None:
 # A Windows holder needs a named Samba controller, whatever the priority.
 def test_windows_holder() -> None:
     with pytest.raises(SyncError, match="win1.example is a Windows controller.*"
-                                        "idmap sync:reference"):
+                                        "set reference in samba-idmap-sync.conf"):
         reference.choose(WINDOWS, DOMAIN, Settings())
     for priority in (PDC_FIRST, REFERENCE_FIRST):
         assert reference.choose(WINDOWS, DOMAIN, naming("dc3.example", priority)) == Choice(

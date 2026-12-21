@@ -21,6 +21,8 @@ override_dh_auto_install:
 	find $(PKG) -name __pycache__ -prune -exec rm -rf {} +
 	find $(PKG)/usr/lib/python3 -type f -name '*.py' -exec chmod 0644 {} +
 	install -D -m 0755 debian/samba-idmap-sync.wrapper $(PKG)/usr/sbin/samba-idmap-sync
+	install -D -m 0644 conf/samba-idmap-sync.conf \
+	    $(PKG)/etc/hardensamba/samba-idmap-sync/samba-idmap-sync.conf
 	install -d $(PKG)/usr/lib/systemd/system
 	install -m 0644 systemd/samba-idmap-sync.service systemd/samba-idmap-sync-serve.socket \
 	    systemd/samba-idmap-sync-serve@.service $(PKG)/usr/lib/systemd/system/

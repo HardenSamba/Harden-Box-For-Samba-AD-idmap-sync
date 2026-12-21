@@ -8,18 +8,18 @@ import sys
 from typing import Any
 
 from samba_idmap_sync import context, decide, lock, pending, reference, role, serving
-from samba_idmap_sync import snapshot, state
+from samba_idmap_sync import settings, snapshot, state
 from samba_idmap_sync import transitions
 from samba_idmap_sync.errors import SyncError
 from samba_idmap_sync.observation import Observation
 
-AGREE = ("idmap sync:reference and idmap sync:reference priority must be the same on "
-         "every controller")
+AGREE = (f"{settings.REFERENCE} and {settings.PRIORITY} in {settings.CONFIG.name} must be the "
+         "same on every controller")
 
 
 # Prints what the local directory says about the role, as one JSON line.
 def show_role(lp: Any, args: argparse.Namespace) -> int:
-    print(json.dumps(role.observe(lp).as_dict(), sort_keys=True))
+    print(json.dumps(role.observe(lp, args.config).as_dict(), sort_keys=True))
     return 0
 
 
@@ -48,7 +48,7 @@ def handover(args: argparse.Namespace, seen: Observation) -> snapshot.Snapshot |
 # says otherwise, or when the role version is not the one the service decided on.
 def transition(lp: Any, args: argparse.Namespace) -> int:
     with lock.exclusive(args.lock):
-        seen = role.observe(lp)
+        seen = role.observe(lp, args.config)
         pending.flush(args.state_dir, context.gencache(lp))
         if seen.holds != (args.command == "promote"):
             raise SyncError(f"the directory does not allow a {args.command} here")
@@ -66,7 +66,7 @@ def transition(lp: Any, args: argparse.Namespace) -> int:
 # reference layout, and, when it is a named reference, the PDC emulator holder,
 # if it runs Samba, does not take itself for the reference too.
 def check(lp: Any, args: argparse.Namespace) -> int:
-    seen = role.observe(lp)
+    seen = role.observe(lp, args.config)
     db, _ = context.open_target(lp, args, seen.identity)
     if not seen.holds or not transitions.reference_layout(db):
         raise SyncError("CN=CONFIG is not the reference range, or provisional entries remain")
@@ -96,7 +96,7 @@ def rival(seen: Observation, args: argparse.Namespace) -> None:
 # also written to standard output, the only channel the caller sees.
 def serve(lp: Any, args: argparse.Namespace) -> int:
     try:
-        seen = role.observe(lp)
+        seen = role.observe(lp, args.config)
         recorded = state.load(args.state_dir)
         db, _ = context.open_target(lp, args, seen.identity)
         promoted = seen.holds and recorded.identity == seen.identity and \

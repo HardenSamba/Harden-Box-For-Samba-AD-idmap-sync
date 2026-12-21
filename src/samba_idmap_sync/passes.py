@@ -10,6 +10,7 @@ from samba_idmap_sync import snapshot as snapshots
 from samba_idmap_sync import transaction, writer
 from samba_idmap_sync.errors import SyncError
 from samba_idmap_sync.plan import Plan
+from samba_idmap_sync.settings import CONFIG
 from samba_idmap_sync.snapshot import Snapshot
 from samba_idmap_sync.target import Target
 from samba_idmap_sync.xidrange import PROVISIONAL, REFERENCE
@@ -23,8 +24,8 @@ def plan_against(db: Any, snapshot: Snapshot) -> Plan:
                         f"reference range {REFERENCE.label()}")
     if snapshot.source != snapshots.REFERENCE:
         raise SyncError("the holder has not finished its promotion, or does not take itself "
-                        "for the reference (check idmap sync:reference and idmap sync:reference "
-                        "priority on every controller); it serves only a handover")
+                        "for the reference (check reference and reference priority in "
+                        f"{CONFIG.name} on every controller); it serves only a handover")
     return planner.build(snapshot, idmapdb.mappings(db), idmapdb.allocation(db), PROVISIONAL)
 
 

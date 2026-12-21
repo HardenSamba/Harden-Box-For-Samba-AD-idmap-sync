@@ -22,7 +22,7 @@ def read_snapshot(name: str) -> snapshot.Snapshot:
 # Prints what a pass against a snapshot file would write, and writes nothing.
 # Exits 1 on a divergence.
 def verify(lp: Any, args: argparse.Namespace) -> int:
-    seen = role.observe(lp)
+    seen = role.observe(lp, args.config)
     if seen.holds:
         raise SyncError(ON_HOLDER)
     wanted = read_snapshot(args.snapshot)
@@ -38,7 +38,7 @@ def verify(lp: Any, args: argparse.Namespace) -> int:
 def follow(lp: Any, args: argparse.Namespace, host: str | None) -> int:
     with lock.exclusive(args.lock):
         pending.flush(args.state_dir, context.gencache(lp))
-        seen = role.observe(lp)
+        seen = role.observe(lp, args.config)
         if seen.holds:
             raise SyncError(ON_HOLDER)
         snapshot_file = getattr(args, "snapshot", None)

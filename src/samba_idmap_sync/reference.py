@@ -1,5 +1,5 @@
 """Which Samba controller is the reference: the PDC emulator holder, or the one
-smb.conf names, decided without reading the directory (design 5.1)."""
+the configuration file names, decided without reading the directory (design 5.1)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import hashlib
 from dataclasses import dataclass
 
 from samba_idmap_sync.errors import SyncError
-from samba_idmap_sync.settings import REFERENCE, REFERENCE_FIRST, Settings
+from samba_idmap_sync.settings import CONFIG, REFERENCE, REFERENCE_FIRST, Settings
 
 PDC = "pdc"
 SETTING = "setting"
@@ -62,7 +62,8 @@ def choose(holder: Controller, controllers: dict[str, Controller], given: Settin
         return Choice(validated(named, controllers), SETTING)
     if holder.windows:
         raise SyncError(f"the PDC emulator holder {holder.host} is a Windows controller, "
-                        f"which has no idmap.ldb; name a Samba controller in {REFERENCE}")
+                        f"which has no idmap.ldb; set {REFERENCE} in {CONFIG.name} to a "
+                        "Samba controller")
     try:
         if named is not None:
             validated(named, controllers)

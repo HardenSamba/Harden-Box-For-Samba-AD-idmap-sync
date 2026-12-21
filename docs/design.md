@@ -2,7 +2,9 @@
 
 Status: **draft, partly implemented.** Version 0.1.0 implements the pass of
 5.3 from a snapshot file (steps 1 to 7) and the safety checks of 5.9. Version 0.2.0 adds the service of 5.7, the role watch and role transfer
-of 5.2 and the SSH transport of 5.5. The repair of 5.4 is still design.
+of 5.2 and the SSH transport of 5.5. Version 0.4.0 moves the configuration from
+`smb.conf` to the module's own file (5.8) and makes `status` a verdict (5.7).
+The repair of 5.4 is still design.
 The module was called `samba-sync-idmap` until 2026-12-18. The mechanism it rests on was checked on a running domain
 controller on 2026-12-14; section 8 gives the results. Every statement about Samba internals cites the source
 file it was read from (Samba 4.25.3, the `v4.25.3-harden2` tree). A statement
@@ -111,10 +113,10 @@ connects to that controller by default, so it is where policy permissions are
 normally edited.
 
 A Windows controller has no `idmap.ldb`, so a Windows holder cannot be the
-reference. Two options of `smb.conf` (5.8) name another one (owner's decision,
-2026-12-19):
+reference. Two options of the configuration file (5.8) name another one (owner's
+decision, 2026-12-19):
 
-| `idmap sync:reference priority` | PDC emulator holder | `idmap sync:reference` | Reference |
+| `reference priority` | PDC emulator holder | `reference` | Reference |
 |---|---|---|---|
 | `pdc` (default) | Samba | any | the holder; the option is not used |
 | `pdc` | Windows | absent | none: the role reading fails |
@@ -149,8 +151,8 @@ and the controller, once promoted at the previous version, promotes again as an
 adoption: it keeps its database, with no handover. A promotion still waiting
 for its handover keeps waiting for it.
 
-Every controller reads its own `smb.conf`, so the two options must be the same on
-every controller. Two kinds of disagreement are caught:
+Every controller reads its own configuration file, so the two options must be the
+same on every controller. Two kinds of disagreement are caught:
 
 - a follower that names a controller which does not take itself for the
   reference is refused a reference snapshot, and says so;
@@ -399,7 +401,7 @@ first write, and the account, as Debian keeps system accounts.
 `/etc/hardensamba/samba-idmap-sync/known_hosts`, `GlobalKnownHostsFile=/dev/null`,
 `IdentitiesOnly=yes`, `ConnectTimeout=15`, `ServerAliveInterval=15`,
 `ServerAliveCountMax=4`, the key `/etc/hardensamba/samba-idmap-sync/id_ed25519`
-and the port `idmap sync:ssh port` (5.8). `-F /dev/null` keeps root's own ssh
+and the port `ssh port` (5.8). `-F /dev/null` keeps root's own ssh
 configuration out of it. The other controller's address is the lowercase
 `dNSHostName` of its server object, read from the directory, and its ed25519
 host key must be recorded under that name (as `[name]:port` when the port is
@@ -455,8 +457,8 @@ WantedBy=samba-ad-dc.service
 ```
 
 **The loop.** The long-running process never imports `python3-samba`. Every 30
-seconds by default (`idmap sync:role check`, 5.8) it starts a child process,
-`samba-idmap-sync role`, which reads `smb.conf` and the local directory and
+seconds by default (`role check`, 5.8) it starts a child process,
+`samba-idmap-sync role`, which reads the configuration file and the local directory and
 prints one JSON line: whether this controller holds the role, the holder's host
 name, the version and the originator of the last role change, this controller's
 identity, and the configuration. Work then runs in other child processes, each
@@ -500,9 +502,13 @@ command updates the state file (mode, holder, the last success and the last
 failure of each step, with the reason) and the unit's status line through
 `sd_notify`. The unit is reported ready after the first role check, whatever it
 found, before any command runs: a first pass of many changes can take longer
-than systemd's start timeout. A value of `smb.conf` that falls back to its
-default is written to the journal and kept in the state.
-`samba-idmap-sync status` prints that state and exits non-zero when:
+than systemd's start timeout. A problem of the configuration file (5.8), such as
+a value that falls back to its default, is written to the journal when it
+appears or changes, and kept in the state.
+
+**`samba-idmap-sync status`** answers one question, whether the
+synchronisation works, from the state file (owner's decision, 2026-12-21: the
+detail only when it fails). The synchronisation fails when:
 
 - the last successful role check is older than three role-check periods;
 - as a follower, no pass has succeeded for twice the interval, or, after the
@@ -511,19 +517,42 @@ default is written to the journal and kept in the state.
   the last promotion;
 - the role reads holder but the promotion has not succeeded within 10 minutes.
 
-The state keeps each step's last failure and its reason after a later success.
-`status` prints under `reasons` only the steps whose last failure is more
-recent than their last success, and the others under `resolved_reasons`, so
-that a failure already fixed does not read as the current one; the unit's
-status line follows the same rule.
+When it works, `status` prints one line and exits 0:
 
-It exits 2 and prints no state when the state file is missing, because the
+```text
+OK: last pass at 2026-12-21 10:02:13, from dc1.example.com
+OK: this controller is the reference; last check at 2026-12-21 10:02:13
+```
+
+Within the first 10 minutes after the service start or a role change, before the
+first pass or the promotion, it prints `WAITING:` and what it waits for, followed
+by the last attempt's failure if there is one, and still exits 0: a failure there
+is not yet one of the cases above. When it fails, it exits 1 and prints since
+when, the number of errors and each one, as the step and the reason of its last
+failure:
+
+```text
+FAILING since 2026-12-21 09:40:02
+errors: 2
+  role: cannot open sam.ldb
+  pull from dc1.example.com: cannot fetch the snapshot from dc1.example.com: Permission denied (publickey).
+```
+
+"Since" is the oldest of the errors' last successes, or the service start or
+role change they should have followed. A failure already fixed by a later
+success is not shown; the unit's status line follows the same rule. A step that
+is overdue with no failure recorded says that no attempt ran; for the role, that
+the service may not be running. The problems of the configuration file and a
+promotion made without its handover follow as `warning:` lines, which never fail
+`status`. The whole state stays in `/var/lib/samba-idmap-sync/state.json`, and
+every attempt in the journal.
+
+It exits 2 and prints nothing when the state file is missing, because the
 service never ran on the controller, or cannot be read, for instance when
 `status` is run without root: an empty state would read as a service that has
 not started.
 
-A promotion made without its handover is reported as a warning, which does not
-fail `status`. A failed command does not stop the service: an unreachable holder
+A failed command does not stop the service: an unreachable holder
 is a normal event, and the next attempt retries.
 
 **Enabling.** Contract 4.2 says a unit must not be enabled by default on
@@ -538,68 +567,56 @@ starts with Samba at every boot.
 
 ### 5.8 Configuration
 
-Parametric options of the `[global]` section of `smb.conf`. `testparm` accepts
-parametric options without a warning, the space in `role check` included
-(checked with Samba 4.25.3):
+The module has its own configuration file,
+`/etc/hardensamba/samba-idmap-sync/samba-idmap-sync.conf`, in the directory
+contract 3.3 gives it (owner's decision, 2026-12-21: no link with Samba's
+`smb.conf` any more). The package ships it with every default, as a conffile
+(contract 3.4): an administrator's changes survive upgrades, and dpkg asks before
+replacing a changed file. Samba never reads it, and the module no longer reads
+or writes `smb.conf` for its settings; it still uses Samba's own `smb.conf`,
+through `LoadParm`, to find Samba's databases. `--config` names another file.
 
 ```ini
-[global]
-    idmap sync:interval = 30
-    idmap sync:role check = 30
-    idmap sync:ssh port = 22
-    idmap sync:reference priority = pdc
-    # idmap sync:reference = <DNS name of a Samba domain controller>
+interval = 30
+role check = 30
+ssh port = 22
+reference =
+reference priority = pdc
 ```
 
 | Option | Unit | Default | Meaning |
 |---|---|---|---|
-| `idmap sync:interval` | minutes | 30 | Time between two passes on a follower, and between two checks on the holder. |
-| `idmap sync:role check` | seconds | 30 | Time between two readings of the role. |
-| `idmap sync:ssh port` | | 22 | The port of the other controllers' sshd. Every controller uses the same. |
-| `idmap sync:reference` | | none | The DNS name of a Samba controller to take as reference (5.1). |
-| `idmap sync:reference priority` | | `pdc` | `pdc`: the PDC emulator holder, when it runs Samba; `reference`: the named controller (5.1). |
+| `interval` | minutes | 30 | Time between two passes on a follower, and between two checks on the holder. |
+| `role check` | seconds | 30 | Time between two readings of the role. |
+| `ssh port` | | 22 | The port of the other controllers' sshd. Every controller uses the same. |
+| `reference` | | none | The DNS name of a Samba controller to take as reference (5.1). |
+| `reference priority` | | `pdc` | `pdc`: the PDC emulator holder, when it runs Samba; `reference`: the named controller (5.1). |
 
-A value that is not a positive integer, or a priority other than `pdc` and
-`reference`, is reported and the default is used. The options are read again at
-every role check, so a change applies within one role check, with no restart of
-the module, and none of `samba-ad-dc`, which ignores them.
+One option per line, `option = value`. A line that starts with `#` or `;` is a
+comment; a comment after a value is not one, and makes the value wrong. Option
+names are read in any case and with any spacing (`Role  Check`); an empty value
+is the default. A line that is not `option = value`, an unknown option (the old
+`idmap sync:` names included) and an option set twice are reported with their
+line number, and the last value set is used. A value that is not a positive
+integer, a port above 65535, or a priority other than `pdc` and `reference`, is
+reported and the default is used. A missing or unreadable file gives the
+defaults, and says so. These problems never stop the service: they go to the
+journal and to `status` as warnings (5.7).
 
-**Adding the options on installation** (owner's decision, 2026-12-19, an
-exception to contract 3.1 recorded in the module contract). The package's
-`postinst` runs `samba-idmap-sync configure` when `/etc/samba/smb.conf` exists,
-on a first installation and on every upgrade. The command:
+The file is read again at every role check, so a change applies within one role
+check, with no restart of the module.
 
-- reads the file as Samba does, through `LoadParm`, includes and spelling
-  variants (`idmap sync : Role Check`) included, and keeps every option already
-  set, with its value;
-- changes only a domain controller's file (`server role = active directory
-  domain controller`): Debian's default `smb.conf`, which `samba-common` installs
-  before Samba is provisioned or joined, is replaced by provisioning or joining,
-  so it is left as it is, and the command says to run it again afterwards;
-- adds each absent option with its default, `idmap sync:ssh port` with the port
-  of the local sshd (`sshd -T`, or 22), and, with them, the commented
-  `idmap sync:reference` line when that option is neither set nor already
-  hinted at, right after the `[global]` header, under a comment that names the
-  module: no continued value and no `include` can take them out of `[global]`;
-- writes the new text beside the file with its owner and mode, reads it back
-  there in a context of its own, and only then keeps the previous file and puts
-  the new one in place; a symbolic link is followed and kept, and the file's line
-  endings and bytes are kept;
-- keeps the file as it was before the first change as
-  `/var/lib/samba-idmap-sync/smb.conf.before-configure`, and each later previous
-  version with a time suffix;
-- says which lines it added, and that `samba-ad-dc` needs no restart.
-
-Run again, it changes nothing. A purge leaves the options in place. An
-installation with no `smb.conf` writes nothing and says to run
-`samba-idmap-sync configure` later. On a HardenBox image the `hb-sambaad`
-template already sets `idmap sync:interval` and `idmap sync:ssh port`
-(HardenSamba/Harden-Box-For-Samba-AD-ISO#18, #20); `configure` keeps them and adds
-the others.
-
-Checked in the lab, under the former name: Samba's `LoadParm` returns `'45'`
-for `sync idmap:interval = 45` and `None` when the option is absent. The
-template of #18 renders, `testparm` accepts the result and `LoadParm` reads `30`.
+**From 0.3 and earlier.** Those versions read parametric options `idmap sync:*`
+in the `[global]` section of `smb.conf`, and 0.3.0 added them there on
+installation (an exception to contract 3.1, now unused). Nothing is carried over
+(owner's decision, 2026-12-21): the new file starts from the defaults, and the
+old lines are no longer read. On an upgrade from an earlier version, `postinst`
+lists the `idmap sync:` lines it finds in `/etc/samba/smb.conf`, which it reads
+but never changes, and asks the administrator to set the values to keep in the
+new file, without the prefix, and to delete those lines. A controller that
+named a reference because the PDC emulator holder runs Windows fails its role
+readings until `reference` is set again. The `smb.conf.before-configure` copies
+0.3.0 kept in `/var/lib/samba-idmap-sync` are left there.
 
 ### 5.9 Safety
 
@@ -645,7 +662,7 @@ reference. The first pass is therefore the big one:
    replicator carries them back. The repair of 5.4, run by the replicator on
    arrival, covers it; editing policies on the PDC emulator holder avoids it.
 3. **The ranges.** Are 3000000–4000000 and 4000001–5000000 the right defaults,
-   and should they be settable in `smb.conf`?
+   and should they be settable in the configuration file?
 4. **Licence.** The module imports Samba's Python bindings, which are
    GPL-3.0-or-later. The licence of the module has to be chosen with that in
    mind; until then the package's `debian/copyright` reserves all rights.

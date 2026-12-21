@@ -66,17 +66,6 @@ class Directory(ldb.Ldb):  # type: ignore[misc]
         return "0f0f0f0f-0000-4000-8000-000000000001"
 
 
-# Stands for a loaded smb.conf holding the given parametric options.
-class Options:
-    # Keeps the options.
-    def __init__(self, values: dict[str, str]) -> None:
-        self.values = values
-
-    # Returns an option as LoadParm does: its text, or None when it is absent.
-    def get(self, name: str) -> str | None:
-        return self.values.get(name)
-
-
 # The NTDS Settings DN of the named controller.
 def settings_of(name: str) -> str:
     return f"CN=NTDS Settings,CN={name},{SITE}"
@@ -91,7 +80,10 @@ def observe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, owner: str,
     monkeypatch.setattr(role, "open_samdb", lambda lp: directory)
     monkeypatch.setattr(fsmometa, "last_change", lambda samdb, domain: (7, "invocation"))
     monkeypatch.setattr(fsmometa, "settings_dn", lambda samdb, invocation: settings_of(originator))
-    return role.observe(Options(options))
+    config = tmp_path / "samba-idmap-sync.conf"
+    config.write_text("".join(f"{name} = {value}\n" for name, value in options.items()),
+                      encoding="utf-8")
+    return role.observe(object(), config)
 
 
 # Only this domain's controllers are listed, each with whether it runs Windows; one
@@ -134,5 +126,5 @@ def test_named_controller_of_another_domain(tmp_path: Path,
     seen = observe(tmp_path / "again", monkeypatch, "DC1", {settings.REFERENCE: "dc9"})
     assert seen.holder == "dc1.example.com"
     assert seen.settings.problems == (
-        "idmap sync:reference = dc9 names no domain controller of this domain (they are: "
+        "reference = dc9 names no domain controller of this domain (they are: "
         "dc1.example.com, dc3.example.com, new1.example.com, win1.example.com)",)

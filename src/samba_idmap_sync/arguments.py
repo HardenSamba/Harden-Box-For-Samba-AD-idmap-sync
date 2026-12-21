@@ -5,15 +5,15 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from samba_idmap_sync import transport
+from samba_idmap_sync import settings, transport
 
 STATE_DIR = Path("/var/lib/samba-idmap-sync")
 LOCK = Path("/run/samba-idmap-sync.lock")
 SOCKET = Path("/run/samba-idmap-sync/serve.sock")
 SIMPLE = {
     "run": "run the service loop (samba-idmap-sync.service)",
-    "status": "print the service's state (as root); exit 1 when something is wrong",
-    "role": "print what the local directory and smb.conf say about the reference",
+    "status": "say whether the synchronisation works (as root); exit 1 when it does not",
+    "role": "print what the local directory and the configuration say about the reference",
     "serve": "print this controller's snapshot (run by the serve socket)",
     "relay": "copy the local serve socket's answer to standard output (forced SSH command)",
     "sync": "run one pass now, from the reference",
@@ -25,7 +25,10 @@ SIMPLE = {
 
 # The options every command shares: the files it uses.
 def add_files(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--idmap", help="idmap.ldb to use (default: the one smb.conf names)")
+    parser.add_argument("--config", type=Path, default=settings.CONFIG,
+                        help=f"the module's configuration file (default: {settings.CONFIG})")
+    parser.add_argument("--idmap",
+                        help="idmap.ldb to use (default: the one in Samba's private directory)")
     parser.add_argument("--state-dir", type=Path, default=STATE_DIR,
                         help=f"state, first backup and pending cache keys (default: {STATE_DIR})")
     parser.add_argument("--lock", type=Path, default=LOCK, help=f"lock file (default: {LOCK})")
@@ -50,9 +53,6 @@ def add_detailed(commands: argparse._SubParsersAction[argparse.ArgumentParser]) 
     promote.add_argument("--adopt", action="store_true",
                          help="keep a database already in the reference layout as it is")
     promote.add_argument("--version", type=int, help="the role version decided on")
-    configure = commands.add_parser(
-        "configure", help="add the module's missing options to smb.conf, keeping those set")
-    configure.add_argument("--smb-conf", help="the file to change (default: the one Samba loads)")
 
 
 # Builds the parser.

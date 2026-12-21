@@ -120,11 +120,13 @@ def test_full_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert current.pass_due and current.check_due
 
 
-# A bad smb.conf value is reported in the journal and kept in the state.
+# A bad configuration value is reported in the journal once, and kept in the state.
 def test_settings_problems_are_reported(monkeypatch: pytest.MonkeyPatch,
                                         capsys: pytest.CaptureFixture[str]) -> None:
     reading = replace(seen("dc2"), settings=replace(seen("dc2").settings, problems=("bad",)))
     monkeypatch.setattr(children, "run",
                         lambda argv, limit: (True, json.dumps(reading.as_dict()), ""))
     current, _, _ = service.check_role(State(), [], False)
-    assert "smb.conf: bad" in capsys.readouterr().out and current.config_problems == ["bad"]
+    assert "configuration: bad" in capsys.readouterr().out and current.config_problems == ["bad"]
+    service.check_role(current, [], False)
+    assert capsys.readouterr().out == ""

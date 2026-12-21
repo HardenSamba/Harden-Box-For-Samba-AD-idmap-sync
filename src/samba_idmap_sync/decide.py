@@ -18,7 +18,8 @@ PDC_SOURCE = "pdc"
 
 # True when a new role version only moved where the reference comes from: this
 # controller was the reference at the last check and still is, through the PDC
-# emulator role instead of smb.conf or the other way round. Its database is kept.
+# emulator role instead of the configuration file or the other way round. Its
+# database is kept.
 def kept(state: State, obs: Observation, changed: bool) -> bool:
     promoted = state.mode == REFERENCE and state.promoted_version == state.seen_version
     return changed and promoted and obs.holds and state.holds is True and \
