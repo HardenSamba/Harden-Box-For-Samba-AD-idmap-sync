@@ -181,3 +181,29 @@ def test_status_refuses_a_state_it_cannot_read(tmp_path: Path,
         pytest.skip("running as root, which reads any file")
     assert cli.main(status) == 2
     assert "permission denied; run status as root" in capsys.readouterr().err
+
+
+# A controller that has not left the reference role reports its demote, not a
+# pass, and never a pull failure of an earlier term.
+def test_demote_is_the_step() -> None:
+    current = State(started=START, holds=False, holder="dc1", mode=decide.REFERENCE,
+                    marks={"role_ok": START + 700, "pull_error": START - 900,
+                           "demote_error": START + 690},
+                    reasons={"pull": DENIED, "demote": "idmap.ldb is locked"})
+    assert lines(current, START + 700) == ["demote: idmap.ldb is locked"]
+    assert health.report(current, START + 300) == (0, (
+        f"WAITING: demote, then first pass from dc1, since {health.when(START)}\n"
+        "last attempt: idmap.ldb is locked\n"))
+    follower = replace(current, mode=decide.FOLLOWER,
+                       marks={"role_ok": START + 700, "pull_error": START - 900})
+    assert lines(follower, START + 700) == ["pull from dc1: no pass has succeeded yet"]
+    assert health.report(follower, START + 300)[1] == (
+        f"WAITING: first pass from dc1 since {health.when(START)}\n")
+
+
+# The reference's OK line shows its last real check or promotion, not the start.
+def test_reference_shows_its_last_check() -> None:
+    holder = State(started=START + 300, holds=True, mode=decide.REFERENCE, seen_version=1,
+                   promoted_version=1, marks={"role_ok": START + 360, "check_ok": START})
+    assert health.report(holder, START + 360) == (
+        0, f"OK: this controller is the reference; last check at {health.when(START)}\n")

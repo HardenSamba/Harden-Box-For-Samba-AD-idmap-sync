@@ -27,11 +27,14 @@ case "$1" in
         [ -e "$DIR/known_hosts" ] || install -m 0644 /dev/null "$DIR/known_hosts"
         if [ -n "${2:-}" ] && dpkg --compare-versions "$2" lt 0.4.0~ && [ -r /etc/samba/smb.conf ] \
             && grep -qiE '^[[:space:]]*idmap[[:space:]]*sync[[:space:]]*:' /etc/samba/smb.conf; then
-            echo "samba-idmap-sync: the idmap sync: options of /etc/samba/smb.conf are no longer read." >&2
-            echo "samba-idmap-sync: set the values to keep in $DIR/samba-idmap-sync.conf" >&2
-            echo "samba-idmap-sync: (without the idmap sync: prefix), then delete those lines from smb.conf:" >&2
+            echo "samba-idmap-sync: the idmap sync: options of /etc/samba/smb.conf are no longer read" >&2
+            echo "samba-idmap-sync: (smb.conf was not changed). Set the values to keep, without the" >&2
+            echo "samba-idmap-sync: idmap sync: prefix, in $DIR/samba-idmap-sync.conf:" >&2
             grep -iE '^[[:space:]]*idmap[[:space:]]*sync[[:space:]]*:' /etc/samba/smb.conf \
                 | sed 's/^[[:space:]]*/samba-idmap-sync:     /' >&2 || true
+            echo "samba-idmap-sync: Until reference is set again, the reference is the PDC emulator holder." >&2
+            echo "samba-idmap-sync: Then delete those lines from smb.conf, except idmap sync:ssh port while" >&2
+            echo "samba-idmap-sync: samba-sysvol-pull takes it as its default port (or set sysvol pull:ssh port)." >&2
         fi
         if [ -z "${2:-}" ]; then
             echo "samba-idmap-sync: the units are installed and left disabled; the settings are in" >&2

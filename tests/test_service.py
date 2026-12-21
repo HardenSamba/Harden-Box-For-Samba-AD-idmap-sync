@@ -130,3 +130,21 @@ def test_settings_problems_are_reported(monkeypatch: pytest.MonkeyPatch,
     assert "configuration: bad" in capsys.readouterr().out and current.config_problems == ["bad"]
     service.check_role(current, [], False)
     assert capsys.readouterr().out == ""
+
+
+# A start makes a pass and a check due, whatever the state file says, so that a
+# follower restarted between two passes does not wait a whole interval.
+def test_start_makes_a_pass_due(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    state.save(tmp_path, State(holds=False, mode="follower", pass_due=False, check_due=False))
+    seen_first: list[State] = []
+
+    # Records the state of the first turn, and stops the loop.
+    def first_turn(current: State, options: list[str], state_dir: Path, wake: int) -> State:
+        seen_first.append(current)
+        raise children.Stopping()
+
+    monkeypatch.setattr(service, "turn", first_turn)
+    monkeypatch.setattr(signals, "install", lambda: 0)
+    monkeypatch.setattr(sdnotify, "notify", lambda message: None)
+    assert service.run([], tmp_path) == 0
+    assert seen_first[0].pass_due and seen_first[0].check_due and seen_first[0].started > 0

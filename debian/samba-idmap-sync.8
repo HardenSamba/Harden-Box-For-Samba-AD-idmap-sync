@@ -55,8 +55,8 @@ When it fails, print
 and since when, the number of errors, and each error as the step and its
 reason, and exit 1. Problems of the configuration file follow as
 .B warning:
-lines, which never fail status. Exit 2, printing nothing, when the state is
-missing or cannot be read.
+lines, which never fail status. Exit 2, with the reason on standard error, when
+the state is missing or cannot be read.
 .TP
 .B role
 Print what the local directory and the configuration file say about the
@@ -125,13 +125,16 @@ journal and by
 as warnings; the default, or the last value set, is used.
 .TP
 .B interval
-Minutes between two passes or checks. Default 30.
+Minutes between two passes or checks, at most 10080. Default 30.
 .TP
 .B role check
-Seconds between two readings of the role. Default 30.
+Seconds between two readings of the role, at most 86400. Default 30.
 .TP
 .B ssh port
-The port of the other controllers' sshd. Default 22.
+The port of the other controllers' sshd. Default: the port the local sshd
+listens on
+.RB ( "sshd \-T" ),
+else 22.
 .TP
 .B reference
 The DNS name of a Samba domain controller of the domain to take as reference.
@@ -157,7 +160,12 @@ options of
 .IR smb.conf .
 They are no longer read and are not carried over: on upgrade the package lists
 those it finds, to be set again in this file and deleted from
-.IR smb.conf .
+.IR smb.conf ,
+except
+.B idmap sync:ssh port
+while samba-sysvol-pull takes it as its default port. Until
+.B reference
+is set again, the reference is the PDC emulator holder.
 .SH TRUST
 Every controller can become the holder, so every controller trusts every other
 one, in both directions. For each pair of controllers A and B, on B, add A's

@@ -83,10 +83,12 @@ def turn(current: State, options: list[str], state_dir: Path, wake: int) -> Stat
     return current
 
 
-# The loop, until SIGTERM arrives.
+# The loop, until SIGTERM arrives. A pass, or on the holder a check, is due at
+# start, so that status, which counts from the start, sees one at once.
 def run(options: list[str], state_dir: Path) -> int:
     wake = signals.install()
-    current = replace(state.load(state_dir), started=time.time())
+    current = replace(state.load(state_dir), started=time.time(), pass_due=True,
+                      check_due=True)
     try:
         while True:
             current = turn(current, options, state_dir, wake)

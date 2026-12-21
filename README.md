@@ -48,8 +48,10 @@ What exists today, tested offline against throwaway databases:
 - `samba-idmap-sync-serve.socket` answers the other controllers' requests, one
   root `serve` per connection, reached through an SSH account forced to run the
   unprivileged `relay`.
-- `samba-idmap-sync status` says whether the synchronisation works: one `OK`
-  line, or `FAILING` with the number of errors and each one, and exits 1.
+- `samba-idmap-sync status` says whether the synchronisation works: `OK` (exit
+  0), `WAITING` during the first 10 minutes after a start or a role change
+  (exit 0), or `FAILING` with the number of errors and each one (exit 1);
+  problems of the configuration file follow as `warning:` lines.
 - `samba-idmap-sync verify --snapshot FILE` prints what a pass would write and
   writes nothing; `apply --snapshot FILE` and `sync` run one pass by hand.
 
@@ -97,16 +99,19 @@ every role check: a change needs no restart.
 ```ini
 interval = 30
 role check = 30
-ssh port = 22
+ssh port =
 reference =
 reference priority = pdc
 ```
+
+An empty `ssh port` is the port the local sshd listens on, else 22.
 
 Every controller must carry the same `reference` and `reference priority`.
 Versions 0.3 and earlier read these settings as `idmap sync:` options of
 `smb.conf`; they are no longer read and are not carried over. On upgrade, the
 package lists those it finds, to be set again in the new file and deleted from
-`smb.conf`.
+`smb.conf`, except `idmap sync:ssh port` while `samba-sysvol-pull` takes it as
+its default port.
 
 ## Installation
 
@@ -194,7 +199,8 @@ The package creates the `samba-idmap-sync` account, its SSH home
    Append the line only if both fingerprints are the same. With a port other
    than 22, `ssh-keyscan` writes the name as `[dc2.example.com]:port`, which
    is what the client looks up. The client accepts only an ed25519 host key.
-3. If sshd does not listen on port 22, set `ssh port` to that port in
+3. The other controllers are reached on the port the local sshd listens on. If
+   theirs differs, set `ssh port` to it in
    `/etc/hardensamba/samba-idmap-sync/samba-idmap-sync.conf` on every controller.
 4. Enable the units:
    `systemctl enable --now samba-idmap-sync samba-idmap-sync-serve.socket`.

@@ -37,9 +37,12 @@ def test_read(tmp_path: Path) -> None:
             found.reference) == (45, 30, 2222, None)
     assert found.problems == ("role check = '0' is not a positive integer; 30 is used",)
     assert settings.from_dict(found.as_dict()) == found
-    assert read(tmp_path, "ssh port = 65536\ninterval = \u00b2\n").problems == (
+    too_much = read(tmp_path, "ssh port = 65536\ninterval = \u00b2\nrole check = 86401\n")
+    assert too_much.problems == (
         "interval = '\u00b2' is not a positive integer; 30 is used",
-        "ssh port = '65536' is not a port number; 22 is used")
+        "role check = '86401' is above 86400; 30 is used",
+        "ssh port = '65536' is above 65535; the local sshd's port is used")
+    assert too_much.ssh_port is None and settings.from_dict(too_much.as_dict()) == too_much
 
 
 # A line that is no option, an unknown option and an option set twice are
@@ -54,14 +57,18 @@ def test_file_problems(tmp_path: Path) -> None:
         "line 4: interval is set again; this value is used")
 
 
-# A missing or unreadable file gives the defaults, and says why.
+# A missing or unreadable file gives the defaults, and says why; a byte that is
+# not UTF-8 spoils only its own line, and a byte order mark is left out.
 def test_missing_or_unreadable(tmp_path: Path) -> None:
     missing = settings.read(tmp_path / "none.conf")
     assert missing.problems == (f"{tmp_path / 'none.conf'} does not exist; the defaults are used",)
     assert missing.interval_minutes == settings.DEFAULT_INTERVAL
-    path = tmp_path / "binary.conf"
-    path.write_bytes(b"interval = \xff\n")
-    assert settings.read(path).problems[0].startswith(f"cannot read {path}: ")
+    path = tmp_path / "latin1.conf"
+    path.write_bytes(b"\xef\xbb\xbfreference = dc3\n# r\xe9f\xe9rence\ninterval = \xff\n")
+    found = settings.read(path)
+    assert (found.reference, found.problems) == (
+        "dc3", ("interval = '\ufffd' is not a positive integer; 30 is used",))
+    assert settings.read(tmp_path).problems[0].startswith(f"cannot read {tmp_path}: ")
     path.write_text("interval = 5\n", encoding="utf-8")
     path.chmod(0)
     if os.access(path, os.R_OK):
@@ -107,3 +114,20 @@ def test_snapshot_header() -> None:
         snapshot.parse('{"format": 1, "reference": [3000000, 4000000], "source": "x"}\n')
     with pytest.raises(SyncError, match="could not serve: busy"):
         snapshot.parse('{"error": "busy"}\n')
+
+
+# An unset ssh port is the local sshd's, as sshd -T prints it, else 22.
+def test_local_port(monkeypatch: pytest.MonkeyPatch) -> None:
+    shown = "port 2222\nport 22\naddressfamily any\n"
+    monkeypatch.setattr(transport.subprocess, "run", lambda *a, **k: type(
+        "Done", (), {"stdout": shown})())
+    assert transport.local_port() == 2222
+    shown = "addressfamily any\n"
+    assert transport.local_port() == transport.DEFAULT_PORT
+
+    # Stands for an sshd that is not installed.
+    def missing(*args: object, **kwargs: object) -> None:
+        raise FileNotFoundError("sshd")
+
+    monkeypatch.setattr(transport.subprocess, "run", missing)
+    assert transport.local_port() == transport.DEFAULT_PORT

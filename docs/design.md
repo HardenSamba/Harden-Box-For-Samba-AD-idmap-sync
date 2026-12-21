@@ -527,7 +527,10 @@ OK: this controller is the reference; last check at 2026-12-21 10:02:13
 Within the first 10 minutes after the service start or a role change, before the
 first pass or the promotion, it prints `WAITING:` and what it waits for, followed
 by the last attempt's failure if there is one, and still exits 0: a failure there
-is not yet one of the cases above. When it fails, it exits 1 and prints since
+is not yet one of the cases above. A controller that has not left the reference
+role yet waits for, and fails on, its `demote`, not a pass. A start makes a pass,
+or on the holder a check, due at once, so that a restart between two passes, an
+upgrade for instance, does not leave a working follower waiting a whole interval. When it fails, it exits 1 and prints since
 when, the number of errors and each one, as the step and the reason of its last
 failure:
 
@@ -540,17 +543,18 @@ errors: 2
 
 "Since" is the oldest of the errors' last successes, or the service start or
 role change they should have followed. A failure already fixed by a later
-success is not shown; the unit's status line follows the same rule. A step that
+success is not shown, nor one older than the start or role change a step waits
+on; the unit's status line follows the same rule. A step that
 is overdue with no failure recorded says that no attempt ran; for the role, that
 the service may not be running. The problems of the configuration file and a
 promotion made without its handover follow as `warning:` lines, which never fail
 `status`. The whole state stays in `/var/lib/samba-idmap-sync/state.json`, and
 every attempt in the journal.
 
-It exits 2 and prints nothing when the state file is missing, because the
-service never ran on the controller, or cannot be read, for instance when
-`status` is run without root: an empty state would read as a service that has
-not started.
+It exits 2, with the reason on standard error and no verdict, when the state
+file is missing, because the service never ran on the controller, or cannot be
+read, for instance when `status` is run without root: an empty state would read
+as a service that has not started.
 
 A failed command does not stop the service: an unreachable holder
 is a normal event, and the next attempt retries.
@@ -579,16 +583,16 @@ through `LoadParm`, to find Samba's databases. `--config` names another file.
 ```ini
 interval = 30
 role check = 30
-ssh port = 22
+ssh port =
 reference =
 reference priority = pdc
 ```
 
 | Option | Unit | Default | Meaning |
 |---|---|---|---|
-| `interval` | minutes | 30 | Time between two passes on a follower, and between two checks on the holder. |
-| `role check` | seconds | 30 | Time between two readings of the role. |
-| `ssh port` | | 22 | The port of the other controllers' sshd. Every controller uses the same. |
+| `interval` | minutes, at most 10080 | 30 | Time between two passes on a follower, and between two checks on the holder. |
+| `role check` | seconds, at most 86400 | 30 | Time between two readings of the role. |
+| `ssh port` | | the local sshd's | The port of the other controllers' sshd. Every controller uses the same. Unset, it is the port the local sshd listens on, read with `sshd -T` at each connection, or 22 when that fails, as 0.3.0's `configure` did once on installation. |
 | `reference` | | none | The DNS name of a Samba controller to take as reference (5.1). |
 | `reference priority` | | `pdc` | `pdc`: the PDC emulator holder, when it runs Samba; `reference`: the named controller (5.1). |
 
@@ -598,9 +602,10 @@ names are read in any case and with any spacing (`Role  Check`); an empty value
 is the default. A line that is not `option = value`, an unknown option (the old
 `idmap sync:` names included) and an option set twice are reported with their
 line number, and the last value set is used. A value that is not a positive
-integer, a port above 65535, or a priority other than `pdc` and `reference`, is
-reported and the default is used. A missing or unreadable file gives the
-defaults, and says so. These problems never stop the service: they go to the
+integer, a number above its bound, or a priority other than `pdc` and
+`reference`, is reported and the default is used. A missing or unreadable file
+gives the defaults, and says so; a byte that is not UTF-8 only spoils its own
+line, and a byte order mark is ignored. These problems never stop the service: they go to the
 journal and to `status` as warnings (5.7).
 
 The file is read again at every role check, so a change applies within one role
@@ -613,10 +618,18 @@ installation (an exception to contract 3.1, now unused). Nothing is carried over
 old lines are no longer read. On an upgrade from an earlier version, `postinst`
 lists the `idmap sync:` lines it finds in `/etc/samba/smb.conf`, which it reads
 but never changes, and asks the administrator to set the values to keep in the
-new file, without the prefix, and to delete those lines. A controller that
-named a reference because the PDC emulator holder runs Windows fails its role
-readings until `reference` is set again. The `smb.conf.before-configure` copies
-0.3.0 kept in `/var/lib/samba-idmap-sync` are left there.
+new file, without the prefix, and then to delete those lines, except
+`idmap sync:ssh port`, which `samba-sysvol-pull` 0.1 still takes as its own
+default port, unless `sysvol pull:ssh port` is set. Until `reference` is set
+again, a controller that named a reference because the PDC emulator holder runs
+Windows fails its role readings, and with `reference priority = reference` and
+a Samba holder the reference moves back to the holder: the named controller
+demotes and the holder promotes, and the reverse happens once both options are
+set again on every controller. Set them right after each upgrade. The
+`smb.conf.before-configure` copies 0.3.0 kept in `/var/lib/samba-idmap-sync`
+are left there. A HardenBox image that passes a non-default sshd port must
+write it to the new file, or leave `ssh port` unset so that the local sshd's is
+used.
 
 ### 5.9 Safety
 
