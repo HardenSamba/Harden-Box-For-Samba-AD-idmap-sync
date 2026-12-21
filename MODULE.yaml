@@ -3,7 +3,7 @@ summary: >
   Keeps idmap.ldb on every Samba domain controller aligned with a reference Samba
   controller, the PDC emulator holder or the one its configuration names, entry by entry
   and without restarting Samba.
-version: 0.3.0
+version: 0.4.0
 
 language:
   primary: python
