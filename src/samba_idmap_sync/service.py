@@ -30,8 +30,9 @@ def check_role(current: State, options: list[str], skip: bool) -> tuple[
                          reasons={**current.reasons, "role": why})
         return failed, None, None
     seen = observation.from_dict(json.loads(out))
-    for problem in seen.settings.problems:
-        print(f"smb.conf: {problem}", flush=True)
+    if list(seen.settings.problems) != current.config_problems:
+        for problem in seen.settings.problems:
+            print(f"configuration: {problem}", flush=True)
     stepped, action = decide.step(current, seen, now, skip)
     return stepped, action, seen
 
@@ -61,7 +62,7 @@ def summary(current: State) -> str:
                 if health.failing(current, name)]
     notes = failures[:1] + ([current.warning] if current.warning else []) + \
         current.config_problems[:1]
-    named = " (idmap sync:reference)" if current.source == "setting" else ""
+    named = " (named in the configuration)" if current.source == "setting" else ""
     return "; ".join([f"{current.mode or 'starting'}, holder {current.holder}{named}", *notes])
 
 
@@ -82,10 +83,12 @@ def turn(current: State, options: list[str], state_dir: Path, wake: int) -> Stat
     return current
 
 
-# The loop, until SIGTERM arrives.
+# The loop, until SIGTERM arrives. A pass, or on the holder a check, is due at
+# start, so that status, which counts from the start, sees one at once.
 def run(options: list[str], state_dir: Path) -> int:
     wake = signals.install()
-    current = replace(state.load(state_dir), started=time.time())
+    current = replace(state.load(state_dir), started=time.time(), pass_due=True,
+                      check_due=True)
     try:
         while True:
             current = turn(current, options, state_dir, wake)

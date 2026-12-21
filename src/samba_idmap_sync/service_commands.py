@@ -15,15 +15,13 @@ def run(args: argparse.Namespace) -> int:
     return service.run(context.child_options(args), args.state_dir)
 
 
-# Prints the service's state and every problem; exits 1 when there is one, and
-# 2, printing no state, when the state file is missing or cannot be read.
+# Says whether the synchronisation works: exits 0 when it does or is starting, 1
+# when it fails, and 2, printing nothing, when the state file is missing or cannot
+# be read.
 def status(args: argparse.Namespace) -> int:
-    current = state.read(args.state_dir)
-    sys.stdout.write(health.report(current))
-    found = health.problems(current, time.time())
-    for problem in found:
-        print(f"problem: {problem}")
-    return 1 if found else 0
+    code, text = health.report(state.read(args.state_dir), time.time())
+    sys.stdout.write(text)
+    return code
 
 
 # Copies what the local serve socket answers to standard output. This is the

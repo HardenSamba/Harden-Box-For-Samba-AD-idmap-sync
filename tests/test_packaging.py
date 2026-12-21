@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from samba_idmap_sync import arguments, transport
+from samba_idmap_sync import arguments, settings, transport
 
 ROOT = Path(__file__).resolve().parent.parent
 DEBIAN = ROOT / "debian"
@@ -86,3 +86,19 @@ def test_upgrade() -> None:
     reload_at = postinst.index("daemon-reload")
     assert reload_at < postinst.index('deb-systemd-invoke start $(cat "$FLAG")')
     assert "ssh-keyscan -t ed25519" in text("README.md")
+
+
+# The configuration file is installed where the command reads it, in the
+# directory MODULE.yaml declares and the SSH key lives in, so that it is a
+# conffile (contract 3.3, 3.4); nothing of the package writes smb.conf.
+def test_configuration_file() -> None:
+    rules = " ".join(text("debian/rules").replace("\\\n", " ").split())
+    shipped = f"install -D -m 0644 conf/samba-idmap-sync.conf $(PKG){settings.CONFIG}"
+    assert shipped in rules
+    assert settings.CONFIG.parent == transport.CONFIG_DIR
+    manifest = text("MODULE.yaml")
+    assert f"config_dir: {transport.CONFIG_DIR}/" in manifest
+    assert "smb.conf" not in manifest
+    for script in ("postinst", "preinst", "prerm", "postrm"):
+        body = text(f"debian/samba-idmap-sync.{script}")
+        assert not re.search(r"(sed -i|>>?|configure --)\s*\S*smb\.conf", body), script

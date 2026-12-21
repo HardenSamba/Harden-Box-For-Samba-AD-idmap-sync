@@ -1,7 +1,7 @@
 name: samba-idmap-sync
 summary: >
   Keeps idmap.ldb on every Samba domain controller aligned with a reference Samba
-  controller, the PDC emulator holder or the one smb.conf names, entry by entry
+  controller, the PDC emulator holder or the one its configuration names, entry by entry
   and without restarting Samba.
 version: 0.3.0
 
@@ -35,7 +35,6 @@ provides:
 writes:
   config_dir: /etc/hardensamba/samba-idmap-sync/
   paths:
-    - /etc/samba/smb.conf
     - /var/lib/samba/private/idmap.ldb
     - /var/cache/samba/gencache.tdb
     - /var/lib/samba/sysvol

@@ -13,7 +13,7 @@ from samba_idmap_sync.xidrange import XidRange
 CONFIG = "CN=CONFIG"
 
 
-# Opens an existing idmap.ldb, at the given path or where smb.conf puts it, and
+# Opens an existing idmap.ldb, at the given path or in Samba's private directory, and
 # returns it with its absolute path. Samba's IDmapDB would resolve a relative path
 # inside the private directory and create a missing file, so neither is left to it.
 def open_db(path: str | None, lp: Any) -> tuple[Any, Path]:

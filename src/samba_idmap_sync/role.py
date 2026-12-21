@@ -1,9 +1,10 @@
 """The reference, read from the local directory: the PDC emulator holder, or the
-Samba controller smb.conf names (design 5.1)."""
+Samba controller the configuration file names (design 5.1)."""
 
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from samba_idmap_sync import fsmometa, reference, settings
@@ -103,11 +104,11 @@ def chosen_with(holder: Controller, known: dict[str, Controller],
 
 
 # Reads the role owner recorded on the domain object, the metadata of its last
-# change, the domain controllers, smb.conf and this controller's identity (the
-# domain SID and its NTDS Settings GUID), and chooses the reference. A reference
-# named in smb.conf gets a version of its own and no originator; a Windows
-# originator is no previous reference either.
-def observe(lp: Any) -> Observation:
+# change, the domain controllers, the configuration file and this controller's
+# identity (the domain SID and its NTDS Settings GUID), and chooses the reference.
+# A reference named in the configuration gets a version of its own and no
+# originator; a Windows originator is no previous reference either.
+def observe(lp: Any, config: Path) -> Observation:
     import ldb
 
     samdb = open_samdb(lp)
@@ -118,7 +119,7 @@ def observe(lp: Any) -> Observation:
     owner, mine = str(found[0]["fSMORoleOwner"][0]), str(samdb.get_dsServiceName())
     known, holder, self_host = controllers(samdb), host_of(samdb, owner), host_of(samdb, mine)
     found_holder = known.get(holder, Controller(holder, False))
-    chosen, given = chosen_with(found_holder, known, settings.read(lp))
+    chosen, given = chosen_with(found_holder, known, settings.read(config))
     identity = f"{samdb.get_domain_sid()}/{samdb.get_ntds_GUID()}"
     if chosen.source == reference.SETTING:
         return Observation(chosen.host == self_host, chosen.host,

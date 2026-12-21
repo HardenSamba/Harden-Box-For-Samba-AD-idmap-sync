@@ -11,7 +11,7 @@ from samba_idmap_sync.settings import Settings
 from samba_idmap_sync.target import Target
 
 
-# Samba's cache, where smb.conf puts it.
+# Samba's cache, where Samba's smb.conf puts it.
 def gencache(lp: Any) -> Path:
     return Path(lp.cache_path("gencache.tdb"))
 
@@ -30,6 +30,7 @@ def fetch(host: str, settings: Settings, args: argparse.Namespace) -> snapshot.S
 # The options a child process of the service is started with, so that it uses the
 # same files as the service.
 def child_options(args: argparse.Namespace) -> list[str]:
-    options = ["--state-dir", str(args.state_dir), "--lock", str(args.lock),
+    options = ["--config", str(args.config), "--state-dir", str(args.state_dir),
+               "--lock", str(args.lock),
                "--config-dir", str(args.config_dir), "--socket", str(args.socket)]
     return options + (["--idmap", args.idmap] if args.idmap else [])

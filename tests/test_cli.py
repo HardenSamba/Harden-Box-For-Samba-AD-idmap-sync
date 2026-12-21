@@ -26,7 +26,7 @@ pytest.importorskip("samba")
 def options(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     (tmp_path / "smb.conf").write_text("[global]\n\tworkgroup = TEST\n", encoding="utf-8")
     monkeypatch.setenv("SMB_CONF_PATH", str(tmp_path / "smb.conf"))
-    monkeypatch.setattr(role, "observe", lambda lp: seen("dc2"))
+    monkeypatch.setattr(role, "observe", lambda lp, config: seen("dc2"))
     monkeypatch.setattr(netcache, "run", lambda command: 0)
     monkeypatch.setattr(netcache, "available", lambda gencache: True)
     return ["--idmap", str(tmp_path / "idmap.ldb"), "--state-dir", str(tmp_path / "state"),
@@ -64,7 +64,7 @@ def test_refuses_on_the_reference(tmp_path: Path, options: list[str], command: s
                                   monkeypatch: pytest.MonkeyPatch) -> None:
     database(tmp_path / "idmap.ldb", {1100: 3000002})
     before = (tmp_path / "idmap.ldb").read_bytes()
-    monkeypatch.setattr(role, "observe", lambda lp: seen("dc1"))
+    monkeypatch.setattr(role, "observe", lambda lp, config: seen("dc1"))
     assert cli.main([*options, command, "--snapshot", snapshot_file(tmp_path)]) == 2
     assert (tmp_path / "idmap.ldb").read_bytes() == before
 
@@ -84,7 +84,7 @@ def test_errors_exit_2(tmp_path: Path, options: list[str]) -> None:
 def test_serve(tmp_path: Path, options: list[str], monkeypatch: pytest.MonkeyPatch,
                capsys: pytest.CaptureFixture[str]) -> None:
     database(tmp_path / "idmap.ldb", {1100: 3000001})
-    monkeypatch.setattr(role, "observe", lambda lp: seen("dc1", version=4))
+    monkeypatch.setattr(role, "observe", lambda lp, config: seen("dc1", version=4))
     capsys.readouterr()
     assert cli.main([*options, "serve"]) == 0
     assert snapshot.parse(capsys.readouterr().out) == handover(both(1100, 3000001))
@@ -94,7 +94,7 @@ def test_serve(tmp_path: Path, options: list[str], monkeypatch: pytest.MonkeyPat
     state.save(tmp_path / "state", State(identity=IDENTITY, promoted_version=4))
     assert cli.main([*options, "serve"]) == 0
     assert snapshot.parse(capsys.readouterr().out) == reference(both(1100, 3000001))
-    monkeypatch.setattr(role, "observe", lambda lp: replace(seen("dc2", version=4)))
+    monkeypatch.setattr(role, "observe", lambda lp, config: replace(seen("dc2", version=4)))
     assert cli.main([*options, "serve"]) == 0
     assert snapshot.parse(capsys.readouterr().out).source == snapshot.HANDOVER
 
@@ -104,7 +104,7 @@ def test_serve_needs_the_reference_layout(tmp_path: Path, options: list[str],
                                          monkeypatch: pytest.MonkeyPatch,
                                          capsys: pytest.CaptureFixture[str]) -> None:
     database(tmp_path / "idmap.ldb", {1100: 3000001, 1200: 4000001})
-    monkeypatch.setattr(role, "observe", lambda lp: seen("dc1", version=4))
+    monkeypatch.setattr(role, "observe", lambda lp, config: seen("dc1", version=4))
     state.save(tmp_path / "state", State(identity=IDENTITY, promoted_version=4))
     capsys.readouterr()
     assert cli.main([*options, "serve"]) == 0
@@ -141,7 +141,7 @@ def test_transitions_follow_the_directory(tmp_path: Path, options: list[str],
     database(tmp_path / "idmap.ldb", {1100: 3000002})
     assert cli.main([*options, "promote"]) == 2
     assert cli.main([*options, "demote"]) == 0
-    monkeypatch.setattr(role, "observe", lambda lp: seen("dc1"))
+    monkeypatch.setattr(role, "observe", lambda lp, config: seen("dc1"))
     assert cli.main([*options, "demote"]) == 2
     assert cli.main([*options, "check"]) == 2
     assert cli.main([*options, "promote", "--version", "7"]) == 2
@@ -155,7 +155,7 @@ def test_failed_handover_is_named(tmp_path: Path, options: list[str],
                                   monkeypatch: pytest.MonkeyPatch,
                                   capsys: pytest.CaptureFixture[str]) -> None:
     database(tmp_path / "idmap.ldb", {1100: 3000002})
-    monkeypatch.setattr(role, "observe", lambda lp: seen("dc1"))
+    monkeypatch.setattr(role, "observe", lambda lp, config: seen("dc1"))
 
     # Fails as an unreachable controller does.
     def unreachable(host: str, port: int, directory: Path) -> str:
@@ -174,7 +174,7 @@ def test_two_references_are_refused(tmp_path: Path, options: list[str],
                                     monkeypatch: pytest.MonkeyPatch,
                                     capsys: pytest.CaptureFixture[str]) -> None:
     database(tmp_path / "idmap.ldb", {1100: 3000002})
-    monkeypatch.setattr(role, "observe", lambda lp: seen("dc1"))
+    monkeypatch.setattr(role, "observe", lambda lp, config: seen("dc1"))
     monkeypatch.setattr(transport, "fetch", lambda host, port, directory: snapshot.dump(
         reference(both(1100, 3000002))))
     assert cli.main([*options, "promote", "--from", "dc2", "--refuse-reference"]) == 2
@@ -236,7 +236,7 @@ def test_check_finds_a_second_reference(tmp_path: Path, options: list[str],
                                         capsys: pytest.CaptureFixture[str]) -> None:
     database(tmp_path / "idmap.ldb", {1100: 3000002})
     named = replace(seen("dc1", 2**48, None, "setting"), pdc_holder="dc2")
-    monkeypatch.setattr(role, "observe", lambda lp: named)
+    monkeypatch.setattr(role, "observe", lambda lp, config: named)
     monkeypatch.setattr(transitions, "reference_layout", lambda db: True)
     monkeypatch.setattr(transport, "fetch", lambda host, port, directory: snapshot.dump(
         reference(both(1100, 3000002))))

@@ -8,6 +8,8 @@ from pathlib import Path
 from samba_idmap_sync.errors import SyncError
 
 SSH = "/usr/bin/ssh"
+SSHD = "/usr/sbin/sshd"
+DEFAULT_PORT = 22
 ACCOUNT = "samba-idmap-sync"
 CONFIG_DIR = Path("/etc/hardensamba/samba-idmap-sync")
 CONNECT_TIMEOUT = 15
@@ -27,9 +29,23 @@ def command(host: str, port: int, config_dir: Path = CONFIG_DIR) -> list[str]:
             "-T", "--", f"{ACCOUNT}@{host}", "relay"]
 
 
+# The port the local sshd listens on, as the other controllers' port, read with
+# sshd -T; 22 when it cannot be read.
+def local_port() -> int:
+    try:
+        shown = subprocess.run([SSHD, "-T"], capture_output=True, text=True, timeout=10,
+                               stdin=subprocess.DEVNULL, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return DEFAULT_PORT
+    ports = [line.split()[1] for line in shown.splitlines()
+             if line.startswith("port ") and line.split()[1].isdigit()]
+    return int(ports[0]) if ports else DEFAULT_PORT
+
+
 # Asks the peer for its snapshot and returns what it printed. The peer's
 # authorized_keys forces the command, so the word sent is only informative.
-def fetch(host: str, port: int, config_dir: Path = CONFIG_DIR) -> str:
+def fetch(host: str, port: int | None, config_dir: Path = CONFIG_DIR) -> str:
+    port = local_port() if port is None else port
     try:
         result = subprocess.run(command(host, port, config_dir), check=False, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
